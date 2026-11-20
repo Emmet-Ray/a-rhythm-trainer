@@ -42,6 +42,8 @@
 
 # Codex 调用 Claude Code 的约定
 
+如果claude code不可以用的话，以下约定不再适用。
+
 本节仅约束 Codex，不适用于 Claude Code。
 
 1. 模型：Opus 5.5，medium。
