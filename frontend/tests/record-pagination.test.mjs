@@ -6,7 +6,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 
 const server = await createServer({ configFile: false, server: { middlewareMode: true, watch: null, ws: false }, optimizeDeps: { noDiscovery: true, include: [] } });
 after(() => server.close());
-const { RecordPagination } = await server.ssrLoadModule("/src/practice-records/RecordPagination.tsx");
+const { Pagination } = await server.ssrLoadModule("/src/ui/Pagination.tsx");
 const { recordPage } = await server.ssrLoadModule("/src/practice-records/practiceRecords.ts");
 const { DictationAttempts, RecordDetail } = await server.ssrLoadModule("/src/practice-records/RecordDetail.tsx");
 
@@ -19,7 +19,7 @@ test("每页十条，空列表和删除末页后夹取有效页码", () => {
 });
 
 test("单页不展示分页，首尾按钮禁用，中间页可双向切换", () => {
-  const render = (total, page) => renderToStaticMarkup(createElement(RecordPagination, {
+  const render = (total, page) => renderToStaticMarkup(createElement(Pagination, {
     ...recordPage(total, page), label: "记录分页", onChange() {},
   }));
   assert.equal(render(10, 1), "");

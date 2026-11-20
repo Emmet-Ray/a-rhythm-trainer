@@ -57,9 +57,14 @@
 .orbit-return:hover { color: var(--ds-primary); }
 /* Catalog: scene imagery identifies songs; exercises retain their learning order. */
 .orbit-levels { max-width: 1400px; margin-inline: auto; container: game-catalog / inline-size; }
-.orbit-catalog-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 16px; border-bottom: 1px solid var(--ds-line); margin-bottom: 28px; }
+.orbit-levels .orbit-heading { margin-bottom: 20px; }
+.orbit-catalog-toolbar { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 12px; border-bottom: 1px solid var(--ds-line); margin-bottom: 24px; }
 .orbit-categories { display: flex; gap: 28px; }
-.orbit-song-search { position: relative; width: 248px; flex-shrink: 0; margin-bottom: 4px; color: var(--ds-muted); }
+.orbit-catalog-toolbar .pagination { grid-column: 2; margin: 0 0 4px; gap: 0; }
+.design-system .orbit-catalog-toolbar .pagination button { width: 44px; padding: 0; }
+.design-system .orbit-catalog-toolbar .pagination button:not(:disabled) { color: var(--ds-ink); }
+.orbit-catalog-toolbar .pagination > span { inline-size: 6ch; text-align: center; }
+.orbit-song-search { grid-column: 3; position: relative; width: 248px; margin-bottom: 4px; color: var(--ds-muted); }
 .orbit-song-search > svg { position: absolute; inset-inline-start: 11px; top: 50%; translate: 0 -50%; pointer-events: none; }
 .orbit-song-search input { width: 100%; padding-inline: 36px 42px; font: inherit; font-size: 16px; }
 .orbit-song-search input::placeholder { color: var(--ds-muted); }
@@ -111,9 +116,8 @@
 @container game-catalog (max-width: 899px) { .orbit-level-group--rhythm .orbit-level-list { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @container game-catalog (max-width: 559px) {
   .orbit-level-group--rhythm .orbit-level-list { grid-template-columns: minmax(0, 1fr); }
-  .orbit-catalog-toolbar { align-items: stretch; flex-direction: column; gap: 12px; border-bottom: 0; }
-  .orbit-categories { border-bottom: 1px solid var(--ds-line); }
-  .orbit-song-search { width: 100%; margin-bottom: 0; }
+  .orbit-catalog-toolbar { grid-template-columns: minmax(0, 1fr) auto; row-gap: 8px; }
+  .orbit-song-search { grid-column: 1 / -1; width: 100%; margin-bottom: 12px; }
 }
 @media (max-width:680px) {
   .orbit-level-group--music .orbit-level-list { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px 12px; }

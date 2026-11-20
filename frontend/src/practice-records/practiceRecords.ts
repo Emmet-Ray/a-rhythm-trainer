@@ -1,5 +1,6 @@
 import type { DictationEvent } from "../practice/PracticeEvents";
 import type { RhythmElement, RhythmExercise } from "../rhythm/RhythmModel";
+import { pageBounds } from "../ui/pageBounds";
 import type { DictationAttempt, DictationRecord, ExerciseContext, PracticeRecord, TappingAttempt, TappingRecord } from "./PracticeRecord";
 
 /** Historical achievement is separate from the current attempt's result. */
@@ -74,11 +75,7 @@ export function recordDictationEvent(record: DictationRecord | null, context: Ex
 }
 /** Clamp after filtering/deletion; bounds apply to the displayed (newest-first) order. */
 export function recordPage(total: number, requested: number) {
-  const pageSize = 10;
-  const pages = Math.max(1, Math.ceil(total / pageSize));
-  const page = Math.min(pages, Math.max(1, Number.isFinite(requested) ? Math.floor(requested) : 1));
-  const start = (page - 1) * pageSize;
-  return { page, pages, start, end: Math.min(total, start + pageSize) };
+  return pageBounds(total, requested, 10);
 }
 
 export type RecordFilter = "all" | PracticeRecord["mode"];

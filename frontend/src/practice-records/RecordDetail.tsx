@@ -10,7 +10,7 @@ import { useContext, useEffect, useId, useRef, useState } from "react";
 import { ChevronDown, X } from "lucide-react";
 import type { DictationAttempt, PracticeRecord } from "./PracticeRecord";
 import { tappingPrecisions } from "../settings/tappingPrecision";
-import { RecordPagination } from "./RecordPagination";
+import { Pagination } from "../ui/Pagination";
 import { recordPage } from "./practiceRecords";
 
 type ScoreModule = typeof import("../rhythm/notation/RhythmDraftScore");
@@ -252,7 +252,7 @@ export function RecordDetail({
             ) : (
               <DictationAttempts attempts={record.attempts} page={archive ? 1 : pagination.page} startIndex={archive ? pagination.start : 0} />
             )}
-            <RecordPagination {...pagination} onChange={archive?.onChange ?? setPage} label="练习明细分页"
+            <Pagination {...pagination} onChange={archive?.onChange ?? setPage} label="练习明细分页"
               disabled={!!loadState?.loading || !!loadState?.error} />
           </>
         )}

@@ -30,10 +30,34 @@ async page => {
       const response = await fetch(url);
       if (!response.ok || !(await response.arrayBuffer()).byteLength) throw Error('Missing content: ' + url);
     }
-    return { levels: gameLevels.map(level => ({ id: level.id, theme: level.visualTheme?.id ?? DEFAULT_ORBIT_THEME })), themes: orbitThemes.map(theme => theme.id) };
+    return { levels: gameLevels.map(level => ({ id: level.id, theme: level.visualTheme?.id ?? DEFAULT_ORBIT_THEME })),
+      songCount: gameLevels.filter(level => level.category !== 'rhythm').length, themes: orbitThemes.map(theme => theme.id) };
   });
   const ready = () => page.waitForFunction(() => document.querySelector('.orbit-start')?.disabled === false);
   await page.setViewportSize({ width: 1440, height: 1000 });
+  const pager = page.getByRole('navigation', { name: '曲目分页' });
+  const songCards = page.getByRole('region', { name: '曲目', exact: true }).getByRole('link');
+  const songsPerPage = 15;
+  const totalPages = Math.ceil(content.songCount / songsPerPage);
+  if (await songCards.count() !== Math.min(songsPerPage, content.songCount)) throw Error('Wrong first-page size');
+  if (totalPages > 1) {
+    const firstSong = await songCards.first().getAttribute('href');
+    await pager.getByRole('button', { name: '下一页' }).click();
+    const secondPageSong = songCards.first();
+    await page.waitForFunction(() => window.scrollY === 0);
+    if (await songCards.count() !== Math.min(songsPerPage, content.songCount - songsPerPage) ||
+        await secondPageSong.getAttribute('href') === firstSong) throw Error('Second page shows the wrong songs');
+    await secondPageSong.click();
+    await page.getByRole('link', { name: '关卡列表' }).click();
+    await pager.getByText(`2 / ${totalPages}`, { exact: true }).waitFor();
+    await search.fill('微');
+    await song.waitFor();
+    await pager.waitFor({ state: 'hidden' });
+    await page.getByRole('button', { name: '清除歌名搜索' }).click();
+    await pager.getByText(`1 / ${totalPages}`, { exact: true }).waitFor();
+  } else if (await pager.count()) {
+    throw Error('Single-page song catalog shows pagination');
+  }
   for (const level of content.levels) {
     await page.goto(origin + '/game/' + level.id); await ready();
     if (await page.locator('.orbit-stage').getAttribute('data-visual-theme') !== level.theme) throw Error('Incorrect default: ' + level.id);

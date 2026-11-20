@@ -5,11 +5,14 @@ import { Link } from "react-router";
 import { gameLevels, getOrbitTheme, DEFAULT_ORBIT_THEME } from "../catalog";
 import { createLevelTrack, type GameLevel } from "../core/GameLevel";
 import { useBrowsingState } from "../../navigation/usePageNavigation";
+import { Pagination } from "../../ui/Pagination";
+import { pageBounds } from "../../ui/pageBounds";
 import { RhythmCardPoster } from "./RhythmCardPoster";
 import "./OrbitGame.css";
 
 const musicLevels = gameLevels.filter(level => level.category !== "rhythm");
 const rhythmLevels = gameLevels.filter(level => level.category === "rhythm");
+const songsPerPage = 15;
 // Static catalog metadata: selecting a category must not rebuild every route.
 const durations = new Map(musicLevels.map(level => {
   const seconds = Math.round(createLevelTrack(level).durationBeats * 60 / level.music!.recommendedBpm);
@@ -37,7 +40,9 @@ function LevelLink({ level, index }: { level: GameLevel; index: number }) {
 export default function GameLevelsPage() {
   const [category, setCategory] = useBrowsingState<"music" | "rhythm">("game:category", "music");
   const [query, setQuery] = useBrowsingState("game:song-query", "");
+  const [songPage, setSongPage] = useBrowsingState("game:song-page", 1);
   const searchInput = useRef<HTMLInputElement>(null);
+  const songList = useRef<HTMLUListElement>(null);
   const term = query.normalize("NFKC").trim();
   const matchingSongs = term
     ? musicLevels.map(level => ({ level, score: defaultFilter(level.title.normalize("NFKC"), term) }))
@@ -45,6 +50,18 @@ export default function GameLevelsPage() {
       .sort((a, b) => b.score - a.score)
       .map(({ level }) => level)
     : musicLevels;
+  const { page, pages, start, end } = pageBounds(matchingSongs.length, songPage, songsPerPage);
+
+  function changeQuery(value: string) {
+    setQuery(value);
+    setSongPage(1);
+  }
+
+  function changePage(nextPage: number) {
+    setSongPage(nextPage);
+    if (nextPage === 1 || nextPage === pages) songList.current?.focus({ preventScroll: true });
+    window.scrollTo({ top: 0, behavior: "instant" });
+  }
   return <section className="design-system orbit-page orbit-levels" aria-labelledby="game-levels-heading">
     <title>游戏 · 节奏训练</title>
     <header className="orbit-heading"><h1 id="game-levels-heading">游戏</h1></header>
@@ -53,12 +70,13 @@ export default function GameLevelsPage() {
         <button type="button" aria-pressed={category === "music"} onClick={() => setCategory("music")}>曲目</button>
         <button type="button" aria-pressed={category === "rhythm"} onClick={() => setCategory("rhythm")}>基础节奏</button>
       </div>
+      {category === "music" && <Pagination page={page} pages={pages} onChange={changePage} label="曲目分页" compact />}
       {category === "music" && <div className="orbit-song-search" role="search">
         <Search size={17} aria-hidden="true" />
         <input ref={searchInput} type="search" aria-label="搜索歌名" placeholder="搜索歌名" value={query}
-          onChange={event => setQuery(event.target.value)} />
+          onChange={event => changeQuery(event.target.value)} />
         {query && <button type="button" aria-label="清除歌名搜索" onClick={() => {
-          setQuery("");
+          changeQuery("");
           searchInput.current?.focus();
         }}><X size={16} aria-hidden="true" /></button>}
       </div>}
@@ -68,7 +86,9 @@ export default function GameLevelsPage() {
       <p role="status" className={matchingSongs.length ? "sr-only" : "orbit-song-empty"}>
         {term && (matchingSongs.length ? `找到 ${matchingSongs.length} 首曲目` : "没有找到匹配的曲目")}
       </p>
-      <ul className="orbit-level-list">{matchingSongs.map((level, index) => <LevelLink key={level.id} level={level} index={index} />)}</ul>
+      <ul ref={songList} tabIndex={-1} className="orbit-level-list">
+        {matchingSongs.slice(start, end).map((level, index) => <LevelLink key={level.id} level={level} index={index} />)}
+      </ul>
     </section>
     <section hidden={category !== "rhythm"} className="orbit-level-group orbit-level-group--rhythm" aria-labelledby="rhythm-levels-heading">
       <h2 id="rhythm-levels-heading" className="sr-only">基础节奏</h2>

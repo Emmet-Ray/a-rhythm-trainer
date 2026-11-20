@@ -20,7 +20,7 @@ import {
 import { StoredRecordDetail } from "../practice-records/RecordDetail";
 import { RecordFilters } from "../practice-records/RecordFilters";
 import { PracticeActivityChart } from "../practice-records/PracticeActivityChart";
-import { RecordPagination } from "../practice-records/RecordPagination";
+import { Pagination } from "../ui/Pagination";
 import { type RecordFilter, type RecordPeriod } from "../practice-records/practiceRecords";
 
 
@@ -133,7 +133,7 @@ function LocalRecords() {
           ))}
         </ul>
       )}
-      <RecordPagination {...pagination} onChange={setPage} label="题目记录分页" disabled={actionsDisabled} />
+      <Pagination {...pagination} onChange={setPage} label="题目记录分页" disabled={actionsDisabled} />
       </div>
       {deletedCount > 0 && (
         <SuccessToast key={deletedCount} message="练习记录已删除" />
