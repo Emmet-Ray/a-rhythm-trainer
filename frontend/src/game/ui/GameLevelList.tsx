@@ -1,3 +1,6 @@
+import { defaultFilter } from "cmdk";
+import { Search, X } from "lucide-react";
+import { useRef } from "react";
 import { Link } from "react-router";
 import { gameLevels, getOrbitTheme, DEFAULT_ORBIT_THEME } from "../catalog";
 import { createLevelTrack, type GameLevel } from "../core/GameLevel";
@@ -33,16 +36,39 @@ function LevelLink({ level, index }: { level: GameLevel; index: number }) {
 
 export default function GameLevelsPage() {
   const [category, setCategory] = useBrowsingState<"music" | "rhythm">("game:category", "music");
+  const [query, setQuery] = useBrowsingState("game:song-query", "");
+  const searchInput = useRef<HTMLInputElement>(null);
+  const term = query.normalize("NFKC").trim();
+  const matchingSongs = term
+    ? musicLevels.map(level => ({ level, score: defaultFilter(level.title.normalize("NFKC"), term) }))
+      .filter(({ score }) => score > 0)
+      .sort((a, b) => b.score - a.score)
+      .map(({ level }) => level)
+    : musicLevels;
   return <section className="design-system orbit-page orbit-levels" aria-labelledby="game-levels-heading">
     <title>游戏 · 节奏训练</title>
     <header className="orbit-heading"><h1 id="game-levels-heading">游戏</h1></header>
-    <div className="orbit-categories" role="group" aria-label="关卡分类">
-      <button type="button" aria-pressed={category === "music"} onClick={() => setCategory("music")}>曲目</button>
-      <button type="button" aria-pressed={category === "rhythm"} onClick={() => setCategory("rhythm")}>基础节奏</button>
+    <div className="orbit-catalog-toolbar">
+      <div className="orbit-categories" role="group" aria-label="关卡分类">
+        <button type="button" aria-pressed={category === "music"} onClick={() => setCategory("music")}>曲目</button>
+        <button type="button" aria-pressed={category === "rhythm"} onClick={() => setCategory("rhythm")}>基础节奏</button>
+      </div>
+      {category === "music" && <div className="orbit-song-search" role="search">
+        <Search size={17} aria-hidden="true" />
+        <input ref={searchInput} type="search" aria-label="搜索歌名" placeholder="搜索歌名" value={query}
+          onChange={event => setQuery(event.target.value)} />
+        {query && <button type="button" aria-label="清除歌名搜索" onClick={() => {
+          setQuery("");
+          searchInput.current?.focus();
+        }}><X size={16} aria-hidden="true" /></button>}
+      </div>}
     </div>
     <section hidden={category !== "music"} className="orbit-level-group orbit-level-group--music" aria-labelledby="music-levels-heading">
       <h2 id="music-levels-heading" className="sr-only">曲目</h2>
-      <ul className="orbit-level-list">{musicLevels.map((level, index) => <LevelLink key={level.id} level={level} index={index} />)}</ul>
+      <p role="status" className={matchingSongs.length ? "sr-only" : "orbit-song-empty"}>
+        {term && (matchingSongs.length ? `找到 ${matchingSongs.length} 首曲目` : "没有找到匹配的曲目")}
+      </p>
+      <ul className="orbit-level-list">{matchingSongs.map((level, index) => <LevelLink key={level.id} level={level} index={index} />)}</ul>
     </section>
     <section hidden={category !== "rhythm"} className="orbit-level-group orbit-level-group--rhythm" aria-labelledby="rhythm-levels-heading">
       <h2 id="rhythm-levels-heading" className="sr-only">基础节奏</h2>

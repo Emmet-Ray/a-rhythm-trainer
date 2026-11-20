@@ -57,7 +57,16 @@
 .orbit-return:hover { color: var(--ds-primary); }
 /* Catalog: scene imagery identifies songs; exercises retain their learning order. */
 .orbit-levels { max-width: 1400px; margin-inline: auto; container: game-catalog / inline-size; }
-.orbit-categories { display: flex; gap: 28px; border-bottom: 1px solid var(--ds-line); margin-bottom: 28px; }
+.orbit-catalog-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 16px; border-bottom: 1px solid var(--ds-line); margin-bottom: 28px; }
+.orbit-categories { display: flex; gap: 28px; }
+.orbit-song-search { position: relative; width: 248px; flex-shrink: 0; margin-bottom: 4px; color: var(--ds-muted); }
+.orbit-song-search > svg { position: absolute; inset-inline-start: 11px; top: 50%; translate: 0 -50%; pointer-events: none; }
+.orbit-song-search input { width: 100%; padding-inline: 36px 42px; font: inherit; font-size: 16px; }
+.orbit-song-search input::placeholder { color: var(--ds-muted); }
+.orbit-song-search input::-webkit-search-cancel-button { display: none; }
+.design-system .orbit-song-search button { position: absolute; inset: 0 1px 0 auto; width: 40px; min-height: 0; padding: 0; display: grid; place-items: center; border: 0; background: transparent; box-shadow: none; color: var(--ds-muted); }
+.design-system .orbit-song-search button:hover:not(:disabled) { color: var(--ds-ink); background: var(--ds-hover); }
+.orbit-song-empty { color: var(--ds-muted); }
 .design-system .orbit-categories button { padding: 12px 0; border: 0; border-bottom: 3px solid transparent; border-radius: 0; background: none; box-shadow: none; color: var(--ds-muted); font-size: 17px; }
 .design-system .orbit-categories button:hover:not(:disabled) { background: none; }
 .design-system .orbit-categories button[aria-pressed="true"] { color: var(--ds-ink); border-bottom-color: var(--ds-primary); }
@@ -102,12 +111,16 @@
 @container game-catalog (max-width: 899px) { .orbit-level-group--rhythm .orbit-level-list { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @container game-catalog (max-width: 559px) {
   .orbit-level-group--rhythm .orbit-level-list { grid-template-columns: minmax(0, 1fr); }
+  .orbit-catalog-toolbar { align-items: stretch; flex-direction: column; gap: 12px; border-bottom: 0; }
+  .orbit-categories { border-bottom: 1px solid var(--ds-line); }
+  .orbit-song-search { width: 100%; margin-bottom: 0; }
 }
 @media (max-width:680px) {
   .orbit-level-group--music .orbit-level-list { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px 12px; }
   .orbit-level-description h3 { font-size: 16px; }
   .orbit-level-description .orbit-level-meta { font-size: 12px; gap: 8px; flex-wrap: wrap; }
-  .orbit-categories { gap: 24px; margin-bottom: 20px; }
+  .orbit-categories { gap: 24px; }
+  .orbit-catalog-toolbar { margin-bottom: 20px; }
 }
 @media (prefers-reduced-motion: reduce) { .orbit-level-link, .orbit-level-art img { transition: none; } .orbit-level-link:hover { transform: none; } }
 

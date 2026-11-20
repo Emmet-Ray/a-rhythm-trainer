@@ -8,6 +8,21 @@ async page => {
       { provider: 'deepseek', deepseek: { configured: true, models: ['deepseek-chat'] }, chatgpt: { configured: false, models: [] } } :
       { status: 'ready', message: '' } }));
   await page.goto(origin + '/game');
+  const search = page.getByRole('searchbox', { name: '搜索歌名' });
+  const song = page.getByRole('link', { name: '开始微光', exact: true });
+  await search.fill('　微　');
+  await song.waitFor();
+  await search.fill('没有这首歌1234');
+  await page.getByText('没有找到匹配的曲目', { exact: true }).waitFor();
+  if (await song.count()) throw Error('Non-matching song remains in the catalog');
+  await page.getByRole('button', { name: '基础节奏', exact: true }).click();
+  await search.waitFor({ state: 'hidden' });
+  await page.getByRole('button', { name: '曲目', exact: true }).click();
+  await page.getByRole('button', { name: '清除歌名搜索' }).click();
+  await song.waitFor();
+  if (await search.inputValue() !== '' || !await search.evaluate(input => document.activeElement === input)) {
+    throw Error('Clearing song search did not restore the input and focus');
+  }
   const content = await page.evaluate(async () => {
     const { gameLevels, orbitThemes, gameImages, DEFAULT_ORBIT_THEME } = await import('/src/game/catalog.ts');
     const { soundFontBanks } = await import('/src/game/catalog.ts');
