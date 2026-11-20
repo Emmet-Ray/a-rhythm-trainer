@@ -37,6 +37,17 @@ async page => {
   await page.setViewportSize({ width: 1440, height: 1000 });
   const pager = page.getByRole('navigation', { name: '曲目分页' });
   const songCards = page.getByRole('region', { name: '曲目', exact: true }).getByRole('link');
+  await song.hover();
+  const frameInsets = await song.evaluate(async card => {
+    await Promise.all(card.getAnimations().map(animation => animation.finished));
+    const frame = card.getBoundingClientRect();
+    const cover = card.querySelector('.orbit-level-art').getBoundingClientRect();
+    const text = card.querySelector('.orbit-level-description').getBoundingClientRect();
+    return [cover.top - frame.top, cover.left - frame.left, frame.right - cover.right, frame.bottom - text.bottom];
+  });
+  if (Math.min(...frameInsets) <= 0 || Math.max(...frameInsets) - Math.min(...frameInsets) > 1) {
+    throw Error('Hover background has unequal insets around the song card');
+  }
   const songsPerPage = 15;
   const totalPages = Math.ceil(content.songCount / songsPerPage);
   if (await songCards.count() !== Math.min(songsPerPage, content.songCount)) throw Error('Wrong first-page size');

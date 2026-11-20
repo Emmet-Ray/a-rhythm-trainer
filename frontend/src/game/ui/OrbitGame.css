@@ -84,7 +84,8 @@
 .orbit-level-description h3 { margin: 0 0 8px; font-size: 19px; font-weight: 600; overflow-wrap: anywhere; }
 .orbit-level-description p { margin: 0; color: var(--ds-muted); font-size: 14px; line-height: 1.7; }
 .orbit-level-group--music .orbit-level-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr)); gap: 32px 24px; }
-.orbit-level-group--music .orbit-level-link { height: 100%; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr; gap: 12px; padding: 8px; margin: -8px; border: 0; border-radius: 12px; align-content: start; }
+.orbit-level-group--music .orbit-level-list > li { display: grid; }
+.orbit-level-group--music .orbit-level-link { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr; gap: 12px; padding: 8px; margin: -8px; border: 0; border-radius: 12px; align-content: start; }
 .orbit-level-group--music .orbit-level-description { display: flex; flex-direction: column; align-self: stretch; }
 .orbit-level-group--music h3 { line-height: 1.4; margin-bottom: 6px; }
 .orbit-level-art { aspect-ratio: 16 / 9; overflow: hidden; border-radius: 8px; background: var(--ds-hover); }
