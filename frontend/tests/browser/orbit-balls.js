@@ -11,10 +11,7 @@ async page => {
   });
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto(origin + '/game');
-  const custom = await page.evaluate(async () => {
-    const { gameLevels } = await import('/src/game/catalog.ts');
-    return gameLevels.find(level => level.visualTheme?.ballAppearance?.warm)?.id;
-  });
+  const custom = 'quarter', fallback = 'glimmer';
   const settings = async mode => {
     await page.goto(origin + '/settings?category=appearance');
     if (mode) await page.getByRole('radio', { name: mode, exact: true }).check();
@@ -29,16 +26,18 @@ async page => {
     return page.locator('.orbit-canvas canvas').screenshot();
   };
   await settings();
-  const level = await render(custom ?? 'quarter');
+  const level = await render(custom);
+  const defaultLevel = await render(fallback);
   await settings('经典');
-  const classic = await render(custom ?? 'quarter');
-  if (classic.equals(level) === Boolean(custom)) throw Error('Classic override or legacy fallback failed');
-  const plain = await render('quarter');
+  const classic = await render(custom);
+  if (classic.equals(level)) throw Error('Missing classic override');
+  const plain = await render(fallback);
+  if (!plain.equals(defaultLevel)) throw Error('Legacy level did not default to classic');
   await settings('高对比度');
-  const contrast = await render(custom ?? 'quarter');
-  if (contrast.equals(classic) || contrast.equals(level) || plain.equals(await render('quarter'))) throw Error('Missing high-contrast override');
+  const contrast = await render(custom);
+  if (contrast.equals(classic) || contrast.equals(level) || plain.equals(await render(fallback))) throw Error('Missing high-contrast override');
   await settings();
-  if (!level.equals(await render(custom ?? 'quarter'))) throw Error('Reset did not restore level art');
+  if (!level.equals(await render(custom))) throw Error('Reset did not restore level art');
   if (errors.length) throw Error(errors.join('\n'));
-  return { passed: true, custom, fallback: 'quarter' };
+  return { passed: true, custom, fallback };
 }

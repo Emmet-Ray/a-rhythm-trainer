@@ -7,12 +7,17 @@ const server = await createServer({
   server: { middlewareMode: true, watch: null, ws: false }, optimizeDeps: { noDiscovery: true, include: [] },
 });
 const { OrbitRound } = await server.ssrLoadModule('/src/game/core/OrbitRound.ts');
-const { createOrbitTrack, orbitPose: inputPose } = await server.ssrLoadModule('/src/game/core/OrbitTrack.ts');
+const { createOrbitTrack, selectOrbitRange, orbitPose: inputPose } = await server.ssrLoadModule('/src/game/core/OrbitTrack.ts');
 const { pixelSpeedGlyph } = await server.ssrLoadModule('/src/game/rendering/PixelDrawing.ts');
 const { gameLevels }=await server.ssrLoadModule('/src/game/catalog.ts');
 const { createLevelTrack }=await server.ssrLoadModule('/src/game/core/GameLevel.ts');
-const quarter = createOrbitTrack(gameLevels[0].exercise, gameLevels[0].twirlTiles);
-const eighth = createOrbitTrack(gameLevels[1].exercise, gameLevels[1].twirlTiles);
+// Pure-figure cases play the same uninterrupted passage shown on the card.
+// Whole-song checks below still cover every transition, including intro and coda.
+function exampleTrack(level) {
+  return selectOrbitRange(createLevelTrack(level), level.exampleRange);
+}
+const quarter = exampleTrack(gameLevels[0]);
+const eighth = exampleTrack(gameLevels[1]);
 // Planned route geometry assumes every target has been accepted. Input-gated behavior is tested separately.
 const pose = (time, beat, track) => inputPose(time, beat, track, track.targets.length);
 const orbitPose = (time, beat) => pose(time, beat, quarter);
@@ -318,7 +323,7 @@ test('混合时值复用音乐时间线，未支持的长间隔明确拒绝', ()
 });
 
 test('第三关四小节疏密切换，24 个目标共用判定与显式转向运动', () => {
-  const track = createOrbitTrack(gameLevels[2].exercise, gameLevels[2].twirlTiles);
+  const track = exampleTrack(gameLevels[2]);
   const expected = [0,1,2,3,4,4.5,5,5.5,6,6.5,7,7.5,8,9,9.5,10,11,11.5,12,12.5,13,14,14.5,15];
   assert.deepEqual(track.targets, expected);
   assert.equal(track.durationBeats, 16);
@@ -358,7 +363,7 @@ test('普通地块不反转，转向在到达时只改变后续方向，重试�
   assert.equal(pose(-500,1000,track).direction,1);
   const plain = createOrbitTrack(gameLevels[1].exercise);
   assert.ok(plain.directions.every(direction=>direction===1), '不会为了短弧自动反转');
-  for (const events of [[0],[16],[1,1],[1.5]]) assert.throws(()=>createOrbitTrack(gameLevels[0].exercise,events), /转向地块/);
+  for (const events of [[0],[createLevelTrack(gameLevels[0]).targets.length],[1,1],[1.5]]) assert.throws(()=>createOrbitTrack(gameLevels[0].exercise,events), /转向地块/);
 });
 test('四倍转速让三十二分三连音的地块分开，落地变速不改变击拍', () => {
   const notes = [0, 1 / 12, 2 / 12, .25, 1.25].map((beat, i) => ({
@@ -411,7 +416,7 @@ test('正式关卡道路不重复、不交叉，每段方向只由显式事件�
 
 test('四平均两小节共32次敲击，45度运动保持固定半径和落点连续',()=>{
   const level=gameLevels.find(level=>level.id==='sixteenth');
-  const track=createLevelTrack(level);
+  const track=exampleTrack(level);
   assert.equal(track.durationBeats,8);
   assert.deepEqual(track.targets,Array.from({length:32},(_,i)=>i/4));
   for(const bpm of [40,60,120,240]) {
@@ -435,7 +440,7 @@ test('四平均两小节共32次敲击，45度运动保持固定半径和落点�
 });
 test('密集窗口在相邻中点分开，提前误敲不占目标，漏拍结束，精度设置仍是最大容差',()=>{
   const level=gameLevels.find(level=>level.id==='sixteenth');
-  const track=createLevelTrack(level);
+  const track=exampleTrack(level);
   for(const bpm of [60,120,240]) {
     const interval=60000/bpm/4;
     const extra=new OrbitRound(bpm,windows,track);
@@ -457,7 +462,7 @@ test('密集窗口在相邻中点分开，提前误敲不占目标，漏拍结�
 
 test('二平均与四平均按拍切换，两小节24次目标，90度和45度衔接连续',()=>{
   const level=gameLevels.find(level=>level.id==='eighth-sixteenth');
-  const track=createLevelTrack(level);
+  const track=exampleTrack(level);
   const beats=[0,.5,1,1.25,1.5,1.75,2,2.5,3,3.25,3.5,3.75,4,4.25,4.5,4.75,5,5.5,6,6.25,6.5,6.75,7,7.5];
   assert.deepEqual(track.targets,beats);
   assert.equal(track.durationBeats,8);
@@ -483,7 +488,7 @@ test('二平均与四平均按拍切换，两小节24次目标，90度和45度�
 });
 test('二平均切四平均时窗口正确衔接，提前误敲不命中，漏拍立即结束',()=>{
   const level=gameLevels.find(level=>level.id==='eighth-sixteenth');
-  const track=createLevelTrack(level);
+  const track=exampleTrack(level);
   const extra=new OrbitRound(60,windows,track);
   [0,500,1000].forEach(time=>extra.tap(time));
   assert.equal(extra.tap(1100),false);
@@ -503,7 +508,7 @@ for(const [id,offsets] of [
   ['dotted-eighth',[0,.75]],['reverse-dotted-eighth',[0,.25]],['small-syncopation',[0,.25,.75]],
 ]) {
   test(`${id} 一拍内的节奏、运动角度和判定一致`,()=>{
-    const level=gameLevels.find(level=>level.id===id),track=createLevelTrack(level);
+    const level=gameLevels.find(level=>level.id===id),track=exampleTrack(level);
     const beats=Array.from({length:8},(_,beat)=>offsets.map(offset=>beat+offset)).flat();
     assert.deepEqual(track.targets,beats);
     assert.equal(track.durationBeats,8);
@@ -515,7 +520,7 @@ for(const [id,offsets] of [
       assert.equal(round.snapshot.hits,beats.length);
     }
     for(let i=0;i<beats.length;i++){
-      const previous=i===0?-1:beats[i-1];
+      const previous=i===0?-track.leadInBeats:beats[i-1];
       const start=pose(previous*1000,1000,track),before=pose(beats[i]*1000-.0001,1000,track),after=pose(beats[i]*1000,1000,track);
       assert.ok(Math.abs(before.angle-start.angle-track.directions[i]*Math.PI*(beats[i]-previous))<1e-6);
       const a=balls(before),b=balls(after);
@@ -532,12 +537,12 @@ for(const [id,offsets] of [
 }
 test('附点的三比一与反向一比三间隔不同，较长等待仍保留最大容差',()=>{
   for(const id of ['dotted-eighth','reverse-dotted-eighth']){
-    const level=gameLevels.find(level=>level.id===id),track=createLevelTrack(level);
+    const level=gameLevels.find(level=>level.id===id),track=exampleTrack(level);
     const round=new OrbitRound(60,windows,track);
     track.targets.forEach((beat,index)=>assert.equal(round.tap(beat*1000+(index%2===0?10:50)),true));
     assert.equal(round.snapshot.phase,'completed');
   }
-  const level=gameLevels.find(level=>level.id==='dotted-eighth'),track=createLevelTrack(level);
+  const level=gameLevels.find(level=>level.id==='dotted-eighth'),track=exampleTrack(level);
   const early=new OrbitRound(60,windows,track);early.tap(0);
   assert.equal(early.tap(500),false,'不能把长间隔提前到二平均的位置');
   assert.equal(early.snapshot.phase,'playing');
@@ -545,9 +550,9 @@ test('附点的三比一与反向一比三间隔不同，较长等待仍保留�
 });
 
 test('三连音使用连音组模型，两小节24次目标，一拍准确三等分',()=>{
-  const level=gameLevels.find(level=>level.id==='triplet'),track=createLevelTrack(level);
-  assert.equal(level.exercise.measures.length,2);
-  assert.ok(level.exercise.measures.every(measure=>measure.elements.length===4&&measure.elements.every(element=>element.kind==='triplet')));
+  const level=gameLevels.find(level=>level.id==='triplet'),track=exampleTrack(level);
+  assert.equal(track.range.endMeasure - track.range.startMeasure,2);
+  assert.ok(level.exercise.measures.slice(track.range.startMeasure, track.range.endMeasure).every(measure=>measure.elements.length===4&&measure.elements.every(element=>element.kind==='triplet')));
   assert.equal(track.durationBeats,8);
   assert.equal(track.targets.length,24);
   track.targets.forEach((beat,i)=>assert.ok(Math.abs(beat-i/3)<1e-12));
@@ -559,7 +564,7 @@ test('三连音使用连音组模型，两小节24次目标，一拍准确三等
   }
 });
 test('三连音60度运动与转向连续，提前误敲不占目标，漏拍结束本局',()=>{
-  const level=gameLevels.find(level=>level.id==='triplet'),track=createLevelTrack(level);
+  const level=gameLevels.find(level=>level.id==='triplet'),track=exampleTrack(level);
   const balls=p=>{const a=track.points[p.anchor],b={x:a.x+Math.cos(p.angle),y:a.y+Math.sin(p.angle)};return p.primaryAnchored?[a,b]:[b,a];};
   for(let i=1;i<24;i++){
     const previous=track.targets[i-1]*1000,end=track.targets[i]*1000;
@@ -579,7 +584,7 @@ test('三连音60度运动与转向连续，提前误敲不占目标，漏拍结
 
 
 test('二平均与三连音按拍切换，两小节20次敲击且二三等分时值准确',()=>{
-  const level=gameLevels.find(level=>level.id==='eighth-triplet'),track=createLevelTrack(level);
+  const level=gameLevels.find(level=>level.id==='eighth-triplet'),track=exampleTrack(level);
   const divisions=[2,3,2,3,3,2,3,2];
   const expected=divisions.flatMap((count,beat)=>Array.from({length:count},(_,i)=>beat+i/count));
   assert.equal(track.durationBeats,8);
@@ -593,7 +598,7 @@ test('二平均与三连音按拍切换，两小节20次敲击且二三等分时
   }
 });
 test('二三等分切换保持90度和60度转速、半径与双球位置连续，错拍立即结束',()=>{
-  const level=gameLevels.find(level=>level.id==='eighth-triplet'),track=createLevelTrack(level);
+  const level=gameLevels.find(level=>level.id==='eighth-triplet'),track=exampleTrack(level);
   const balls=p=>{const a=track.points[p.anchor],b={x:a.x+Math.cos(p.angle),y:a.y+Math.sin(p.angle)};return p.primaryAnchored?[a,b]:[b,a];};
   for(let i=1;i<track.targets.length;i++){
     const start=track.targets[i-1]*1000,end=track.targets[i]*1000;
@@ -620,23 +625,27 @@ test('二三等分切换保持90度和60度转速、半径与双球位置连续�
 });
 
 
-test('综合挑战八小节按段编排77次目标，各小节满四拍，最后基本拍收尾',()=>{
+test('综合挑战十六小节按段编排150次目标，各小节满四拍，最后基本拍收尾',()=>{
   const level=gameLevels.find(level=>level.id==='comprehensive'),track=createLevelTrack(level);
   const q=[0],e=[0,.5],s=[0,.25,.5,.75],front=[0,.5,.75],back=[0,.25,.5];
   const dot=[0,.75],reverse=[0,.25],sync=[0,.25,.75],triplet=[0,1/3,2/3];
-  const beats=[q,q,e,e, e,e,s,s, front,front,back,back, front,back,front,back,
-    dot,dot,reverse,reverse, sync,sync,dot,reverse, e,triplet,e,triplet, triplet,e,q,q];
+  const beats=[
+    q,q,q,q, q,q,e,e, e,e,e,e, q,e,q,e,
+    e,e,s,s, s,s,e,s, front,front,back,back, front,back,front,back,
+    dot,dot,reverse,reverse, dot,reverse,dot,reverse, sync,sync,dot,reverse, sync,sync,e,sync,
+    triplet,triplet,triplet,triplet, e,triplet,e,triplet, triplet,e,triplet,e, triplet,e,q,q,
+  ];
   const expected=beats.flatMap((offsets,beat)=>offsets.map(offset=>beat+offset));
-  assert.equal(level.exercise.measures.length,8);
-  assert.equal(track.durationBeats,32);
-  assert.equal(track.targets.length,77);
+  assert.equal(level.exercise.measures.length,16);
+  assert.equal(track.durationBeats,64);
+  assert.equal(track.targets.length,150);
   track.targets.forEach((target,i)=>assert.ok(Math.abs(target-expected[i])<1e-12));
-  for(let bar=0;bar<8;bar++)assert.equal(track.targets.filter(beat=>beat>=bar*4&&beat<(bar+1)*4).length,[6,12,12,12,8,10,10,7][bar]);
-  assert.deepEqual(track.targets.slice(-2),[30,31]);
+  for(let bar=0;bar<16;bar++)assert.equal(track.targets.filter(beat=>beat>=bar*4&&beat<(bar+1)*4).length,[4,6,8,6,12,14,12,12,8,8,10,11,12,10,10,7][bar]);
+  assert.deepEqual(track.targets.slice(-2),[62,63]);
   for(const bpm of [40,60,120,240]){
     const round=new OrbitRound(bpm,windows,track);
     expected.forEach(target=>assert.equal(round.tap(target*60000/bpm),true));
-    assert.equal(round.snapshot.hits,77);
+    assert.equal(round.snapshot.hits,150);
     assert.equal(round.snapshot.phase,'completed');
   }
 });
@@ -649,7 +658,7 @@ test('综合挑战各段切换不跳位、不变速，任意小节漏拍立即�
     assert.ok(Math.abs(before.angle-pose(start+.0001,1000,track).angle-track.directions[i]*Math.PI*(end-start)/1000)<1e-6);
     balls(before).forEach((ball,j)=>assert.ok(Math.hypot(ball.x-balls(after)[j].x,ball.y-balls(after)[j].y)<1e-6));
   }
-  for(let bar=0;bar<8;bar++){
+  for(let bar=0;bar<16;bar++){
     const round=new OrbitRound(120,windows,track),boundary=track.targets.findIndex(beat=>beat>=bar*4);
     for(let i=0;i<boundary;i++)round.tap(track.targets[i]*500);
     round.advance(track.targets[boundary]*500+151);

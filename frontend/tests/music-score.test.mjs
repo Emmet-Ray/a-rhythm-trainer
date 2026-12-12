@@ -30,8 +30,10 @@ test('转向按音乐拍位定位，前面增减音符会自动更新序号，�
   assert.deepEqual(twirlTilesAtBeats(quarter.exercise,[2]),[3]);
   assert.deepEqual(twirlTilesAtBeats(eighth.exercise,[2]),[5]);
   assert.deepEqual(twirlTilesAtBeats(eighth.exercise,[1.5,.5,0]),[1,2,4]);
-  assert.deepEqual(twirlTilesAtBeats(triplet.exercise,[1/3,2/3,5/3]),[2,3,6]);
-  for(const beats of [[NaN],[Infinity],[-1],[.25],[15.5],[0,Number.EPSILON]]){
+  const { startMeasure, endMeasure } = triplet.exampleRange;
+  const excerpt = { ...triplet.exercise, measures: triplet.exercise.measures.slice(startMeasure,endMeasure) };
+  assert.deepEqual(twirlTilesAtBeats(excerpt,[1/3,2/3,5/3]),[2,3,6]);
+  for(const beats of [[NaN],[Infinity],[-1],[.25],[eighth.exercise.measures.length*4-1],[0,Number.EPSILON]]){
     assert.throws(()=>twirlTilesAtBeats(eighth.exercise,beats),/转向拍位/);
   }
 });

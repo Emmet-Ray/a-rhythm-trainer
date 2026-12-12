@@ -33,68 +33,82 @@ async page => {
   });
   const settings=page.getByRole('button',{name:'练习设置',exact:true});
   const dialog=page.getByRole('dialog',{name:'练习设置',exact:true});
+  const tempo=dialog.getByRole('spinbutton',{name:'速度',exact:true});
+  const from=dialog.getByLabel('起始小节',{exact:true});
+  const to=dialog.getByLabel('结束小节',{exact:true});
+  const start=page.getByRole('button',{name:'开始游戏',exact:true});
+  const ready=()=>page.waitForFunction(()=>document.querySelector('.orbit-start')?.disabled===false);
+  // Use the displayed measure numbers throughout, including single-measure selections.
   const assertSettings=async(bpm,first,last)=>{
     await settings.click();
-    check(await page.getByRole('spinbutton',{name:'速度',exact:true}).inputValue()===String(bpm),'BPM mismatch');
-    check(await page.getByLabel('起始小节',{exact:true}).inputValue()===String(first),'start mismatch');
-    check(await page.getByLabel('结束小节',{exact:true}).inputValue()===String(last),'end mismatch');
-    await page.getByRole('button',{name:'取消',exact:true}).click();await dialog.waitFor({state:'hidden'});
+    check(await tempo.inputValue()===String(bpm),'BPM mismatch');
+    check(await from.inputValue()===String(first-1),'start mismatch');
+    check(await to.inputValue()===String(last),'end mismatch');
+    await dialog.getByRole('button',{name:'取消',exact:true}).click();
+    await dialog.waitFor({state:'hidden'});
   };
-  const start=page.getByRole('button',{name:/^(开始游戏|我来试试)$/,exact:true});
-  const ready=()=>page.waitForFunction(()=>document.querySelector('.orbit-start')?.disabled===false);
-  let currentBpm=60;
   const apply=async(bpm,first,last)=>{
-    currentBpm=bpm;
-    await settings.click();await page.getByRole('spinbutton',{name:'速度',exact:true}).fill(String(bpm));
-    await page.getByLabel('起始小节',{exact:true}).selectOption(String(first));
-    await page.getByLabel('结束小节',{exact:true}).selectOption(String(last));
-    await page.getByRole('button',{name:'应用设置',exact:true}).click();
-    await dialog.waitFor({state:'hidden'});await ready();
+    await settings.click();
+    await tempo.fill(String(bpm));
+    await from.selectOption(String(first-1));
+    await to.selectOption(String(last));
+    await dialog.getByRole('button',{name:'应用设置',exact:true}).click();
+    await dialog.waitFor({state:'hidden'});
+    await ready();
   };
+  // Independent four-beat measures, including beats outside the two short runs.
   const q=[0],e=[0,.5],s=[0,.25,.5,.75],front=[0,.5,.75],back=[0,.25,.5];
   const dot=[0,.75],reverse=[0,.25],sync=[0,.25,.75],triplet=[0,1/3,2/3];
-  const beats=[q,q,e,e,e,e,s,s,front,front,back,back,front,back,front,back,
-    dot,dot,reverse,reverse,sync,sync,dot,reverse,e,triplet,e,triplet,triplet,e,q,q];
-  const targets=(first,last)=>beats.slice(first*4,last*4).flatMap((offsets,beat)=>offsets.map(offset=>beat+offset));
-  const play=async(targets)=>{
-    await page.evaluate(()=>{window.orbitSources=[];});await start.click();
-    await page.locator('[data-phase="count-in"]').waitFor();
+  const measures=[
+    [q,q,q,q], [q,q,e,e], [e,e,e,e], [q,e,q,e],
+    [e,e,s,s], [s,s,e,s], [front,front,back,back], [front,back,front,back],
+    [dot,dot,reverse,reverse], [dot,reverse,dot,reverse],
+    [sync,sync,dot,reverse], [sync,sync,e,sync],
+    [triplet,triplet,triplet,triplet], [e,triplet,e,triplet],
+    [triplet,e,triplet,e], [triplet,e,q,q],
+  ];
+  const targets=(first,last)=>measures.slice(first-1,last).flat()
+    .flatMap((offsets,beat)=>offsets.map(offset=>beat+offset));
+  const begin=async(button=start)=>{
+    await page.evaluate(()=>{window.orbitSources=[];window.orbitBoundaries=[];});
+    await button.click();
+    await page.locator('.orbit-stage[data-phase="count-in"]').waitFor({timeout:30000});
     check(await settings.isDisabled(),'settings editable during play');
-    return page.evaluate(async ({targets,bpm})=>{
-      // Music boundary is independent of backing voice count and sample order.
+  };
+  const play=async(bpm,targets)=>{
+    await begin();
+    await page.evaluate(async ({targets,bpm})=>{
       const first=window.orbitBoundaries.at(-1).at,beat=60/bpm,context=window.orbitContexts.at(-1);
-      let index=0;
-      await new Promise(resolve=>{
-        const frame=()=>{
-          // Headless Chromium's audio clock can drift from performance.now while idle.
-          // Ignored preparation taps keep the input clock sampled and also verify count-in isolation.
-          if(context.currentTime<first){
-            document.querySelector('.orbit-stage').dispatchEvent(new KeyboardEvent('keydown',{key:' ',code:'Space',bubbles:true}));
-          }else if(context.currentTime>=first+targets[index]*beat+.005){
-            document.querySelector('.orbit-stage').dispatchEvent(new KeyboardEvent('keydown',{key:' ',code:'Space',bubbles:true}));index++;
-          }
-          if(index===targets.length)resolve();else requestAnimationFrame(frame);
-        };requestAnimationFrame(frame);
-      });
-    },{targets,bpm:currentBpm});
+      const stage=document.querySelector('.orbit-stage');
+      const tap=()=>stage.dispatchEvent(new KeyboardEvent('keydown',{key:' ',code:'Space',bubbles:true}));
+      for(const [index,offset] of targets.entries()){
+        while(context.currentTime<first+offset*beat+.005){
+          if(stage.dataset.phase==='failed')throw Error(`failed before hit ${index+1} at beat ${offset}`);
+          // Sample the input clock during the otherwise idle count-in.
+          if(context.currentTime<first)tap();
+          await new Promise(resolve=>requestAnimationFrame(resolve));
+        }
+        tap();
+      }
+    },{targets,bpm});
   };
   await page.setViewportSize({width:1440,height:1000});await page.goto(origin+'/game/comprehensive');await ready();
-  check(await page.getByLabel('完成 0 / 77',{exact:true}).isVisible(),'initial full target count');
+  check(await page.getByLabel('完成 0 / 150',{exact:true}).isVisible(),'initial full target count');
   await settings.click();
-  await page.getByRole('spinbutton',{name:'速度',exact:true}).fill('120');
-  await page.getByLabel('起始小节',{exact:true}).selectOption('6');
-  await page.getByLabel('结束小节',{exact:true}).selectOption('5');
-  check(await page.getByLabel('起始小节',{exact:true}).inputValue()==='4','end before start did not normalize');
+  await tempo.fill('120');
+  await from.selectOption('6');
+  await to.selectOption('5');
+  check(await from.inputValue()==='4','end before start did not normalize');
   await dialog.evaluate(async el=>{await Promise.all(el.getAnimations().map(animation=>animation.finished.catch(()=>{})));});
-  await page.screenshot({path:'output/playwright/game-settings-1440.png'});
+  await page.screenshot({path:'output/playwright/game-settings-normalized.png'});
   await page.keyboard.press('Escape');await dialog.waitFor({state:'hidden'});
-  await assertSettings(60,0,8);
+  await assertSettings(84,1,16);
   check(await settings.evaluate(el=>document.activeElement===el&&getComputedStyle(el).outlineStyle==='none'),'mouse dialog close focus');
-  await apply(120,4,6);
+  await apply(120,10,11);
   check(await page.getByLabel('完成 0 / 18',{exact:true}).isVisible(),'range target count');
   await page.getByRole('link',{name:'关卡列表',exact:true}).click();
   await page.getByRole('button',{name:/基础节奏/}).click();await page.getByRole('link',{name:'开始综合挑战',exact:true}).click();await ready();
-  await assertSettings(120,4,6);
+  await assertSettings(120,10,11);
   for(const width of [390,1440]){
     await page.setViewportSize({width,height:1000});await settings.click();
     await dialog.evaluate(async el=>{await Promise.all(el.getAnimations().map(animation=>animation.finished.catch(()=>{})));});
@@ -106,12 +120,16 @@ async page => {
   // Read an actual rendered map tile before the selected start, away from both balls.
   // This catches a renderer that still draws only the selected movement segment.
   const mapShot=await page.locator('.orbit-canvas canvas').screenshot();
-  const previousTileVisible=await page.evaluate(async png=>{
-    const {createOrbitTrack,selectOrbitRange}=await import('/src/game/core/OrbitTrack.ts');
+  const previousTileVisible=await page.evaluate(async ({png,expected})=>{
+    const {createLevelTrack}=await import('/src/game/core/GameLevel.ts');
+    const {selectOrbitRange}=await import('/src/game/core/OrbitTrack.ts');
     const {createOrbitMapCamera}=await import('/src/game/rendering/OrbitMapCamera.ts');
-    const {gameLevels}=await import('/src/game/catalog.ts');
-    const level=gameLevels.find(level=>level.id==='comprehensive'),full=createOrbitTrack(level.exercise,level.twirlTiles);
-    const part=selectOrbitRange(full,{startMeasure:4,endMeasure:6}),point=full.points[part.anchorOffset-2];
+    const {comprehensive}=await import('/src/game-content/levels/comprehensive/index.ts');
+    const full=createLevelTrack(comprehensive);
+    if(full.targets.length!==expected.length)throw Error(`expected ${expected.length} targets, got ${full.targets.length}`);
+    const mismatch=expected.findIndex((beat,index)=>Math.abs(full.targets[index]-beat)>1e-8);
+    if(mismatch!==-1)throw Error(`target ${mismatch+1} expected beat ${expected[mismatch]}, got ${full.targets[mismatch]}`);
+    const part=selectOrbitRange(full,{startMeasure:9,endMeasure:11}),point=full.points[part.anchorOffset-2];
     const host=document.querySelector('.orbit-canvas'),camera=createOrbitMapCamera(part)(-1000,1000,host.clientWidth,host.clientHeight);
     const x=camera.x+point.x*camera.spacing,y=camera.y+point.y*camera.spacing;
     const bitmap=await createImageBitmap(await (await fetch('data:image/png;base64,'+png)).blob());
@@ -124,29 +142,37 @@ async page => {
     });
     bitmap.close();
     return visible;
-  },mapShot.toString('base64'));
+  },{png:mapShot.toString('base64'),expected:targets(1,16)});
   check(previousTileVisible,'map before selected start was removed');
-  await play(targets(4,6));await page.locator('[data-phase="completed"]').waitFor();
+  await play(120,targets(10,11));
+  await page.locator('[data-phase="completed"]').waitFor();
   check(await page.getByRole('heading',{name:'完成',exact:true}).isVisible(),'partial counted as full challenge');
   check(await page.getByLabel('完成 18 / 18',{exact:true}).isVisible(),'partial did not complete');
   check(await page.evaluate(()=>{const b=window.orbitBoundaries.at(-1);return Math.abs(b.end-b.at-4)<1e-8;}),'range music boundary is not eight beats at 120 BPM');
   check(await page.evaluate(()=>window.orbitSources.every(s=>s.stopped||s.ended)),'completed range left audio');
-  await page.getByRole('button',{name:'再来一次',exact:true}).click();await page.locator('[data-phase="failed"]').waitFor();
+  await begin(page.getByRole('button',{name:'再来一次',exact:true}));
+  await page.locator('[data-phase="failed"]').waitFor({timeout:10000});
   check(await page.getByRole('heading',{name:'错过了这一拍',exact:true}).isVisible(),'failure result missing');
   check(await page.evaluate(()=>window.orbitSources.every(s=>s.stopped||s.ended)),'failed range left audio');
-  await apply(120,4,5);
-  check(await page.getByLabel('完成 0 / 8',{exact:true}).isVisible(),'failed-measure shortcut');
-  await assertSettings(120,4,5);
-  await play(targets(4,5));await page.locator('[data-phase="completed"]').waitFor();
-  await page.getByRole('button',{name:'练习设置',exact:true}).click();await page.getByLabel('起始小节',{exact:true}).selectOption('0');await page.getByLabel('结束小节',{exact:true}).selectOption(await page.getByLabel('结束小节',{exact:true}).locator('option').last().getAttribute('value'));await page.getByRole('button',{name:'应用设置',exact:true}).click();await page.getByRole('dialog').waitFor({state:'hidden'});await ready();
-  check(await page.getByLabel('完成 0 / 77',{exact:true}).isVisible(),'return full target count');
-  await assertSettings(120,0,8);
-  await apply(240,0,8);
-  await play(targets(0,6));await page.locator('[data-phase="failed"]').waitFor();
+  await apply(120,10,10);
+  check(await page.getByLabel('完成 0 / 8',{exact:true}).isVisible(),'single measure target count');
+  await assertSettings(120,10,10);
+  await play(120,targets(10,10));
+  await page.locator('[data-phase="completed"]').waitFor();
+  check(await page.getByLabel('完成 8 / 8',{exact:true}).isVisible(),'single measure did not complete');
+  await apply(120,1,16);
+  check(await page.getByLabel('完成 0 / 150',{exact:true}).isVisible(),'return full target count');
+  await assertSettings(120,1,16);
+  // Leave the first hit of measure 14 unanswered. Keep the sixteenths at 125 ms
+  // so a slow frame cannot easily consume half the interval between two hits.
+  await play(120,targets(1,13));
+  await page.locator('[data-phase="failed"]').waitFor();
+  check(await page.getByLabel('完成 123 / 150',{exact:true}).isVisible(),'miss occurred before measure 14');
   check(await page.getByRole('heading',{name:'错过了这一拍',exact:true}).isVisible(),'late-stage failure result');
-  await apply(240,6,7);
-  check(await page.getByLabel('完成 0 / 10',{exact:true}).isVisible(),'triplet-section shortcut target count');
-  await page.evaluate(()=>{window.orbitSources=[];});await start.click();await page.locator('[data-phase="count-in"]').waitFor();
+  await apply(240,14,14);
+  check(await page.getByLabel('完成 0 / 10',{exact:true}).isVisible(),'mixed triplet measure target count');
+  await assertSettings(240,14,14);
+  await begin();
   await page.screenshot({path:'output/playwright/game-range-count-in.png'});
   await page.keyboard.press('Escape');await start.waitFor();
   check(await page.evaluate(()=>window.orbitSources.every(s=>s.stopped||s.ended)),'Escape left range audio');

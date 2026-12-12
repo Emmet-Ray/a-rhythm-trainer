@@ -3,6 +3,7 @@ import type { GameImageAsset } from "./GameAsset";
 import type { OrbitVisualTimeline } from "../rendering/OrbitBackdrop";
 import type { OrbitTheme } from "../rendering/OrbitTheme";
 import type { MusicScore } from "./MusicScore";
+import type { MeasureRange } from "../../rhythm/RhythmTiming";
 import type { RhythmExercise } from "../../rhythm/RhythmModel";
 import { createOrbitTrack, type OrbitSpeedChange } from "./OrbitTrack";
 
@@ -20,7 +21,7 @@ export type GameLevel = {
   description: string;
   speedChanges?: readonly OrbitSpeedChange[];
   twirlTiles: readonly number[];
-} & ({ exercise: RhythmExercise; music?: MusicScore } | { exercise?: never; music: MusicScore });
+} & ({ exercise: RhythmExercise; chapter?: string; exampleRange?: MeasureRange; music?: MusicScore } | { exercise?: never; music: MusicScore });
 
 export function levelTitleWithVersion(level: GameLevel) {
   return level.versionLabel ? `${level.title} · ${level.versionLabel}` : level.title;

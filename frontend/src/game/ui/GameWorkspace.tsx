@@ -44,7 +44,7 @@ export function GameWorkspace({ level }: { level: GameLevel }) {
       base = { ...base, ballAppearance: ballMode === "contrast" ? contrastBalls : undefined, ballDecoration: undefined };
     }
     if (base.material !== "pixel" || !base.pixelEnvironment.posters || !level.exercise || level.category !== "rhythm") return base;
-    const examples = exercisePosterExamples(level.exercise);
+    const examples = exercisePosterExamples(level.exercise, level.exampleRange);
     return { ...base, pixelEnvironment: { ...base.pixelEnvironment,
       posters: base.pixelEnvironment.posters.map((poster, index) => ({ ...poster, elements: examples[index] })),
     } };
@@ -168,7 +168,7 @@ export function GameWorkspace({ level }: { level: GameLevel }) {
     <p id="orbit-instructions" className="sr-only">按空格键或点击游戏区域敲击，按 Esc 结束。</p>
     {error && <p className="orbit-error" role="alert">{error}</p>}
     {settingsOpen && <GameSettingsDialog about={level.music ? {
-      title: levelTitleWithVersion(level),
+      title: level.category === "rhythm" ? level.music.title : levelTitleWithVersion(level),
       song: level.song,
       credit: level.music.credit ?? "原创音乐",
       description: level.description,

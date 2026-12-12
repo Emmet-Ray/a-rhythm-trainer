@@ -58,7 +58,7 @@ function LevelLink({ level, index }: { level: GameLevel; index: number }) {
     <Link className="orbit-level-link" to={`/game/${level.id}`} aria-label={`开始${levelTitleWithVersion(level)}`}
       aria-describedby={level.category === "rhythm" ? `level-info-${level.id}` : `artist-${level.id} level-info-${level.id}`}>
       {level.category === "rhythm" && level.exercise
-        ? <RhythmCardPoster exercise={level.exercise} number={index + 1} />
+        ? <RhythmCardPoster exercise={level.exercise} chapter={level.chapter} range={level.exampleRange} number={index + 1} />
         : image && <div className="orbit-level-art">
           <img src={image.image} alt="" loading="lazy" style={{ objectPosition: `${(image.cropX ?? .5) * 100}% ${(image.cropY ?? .5) * 100}%` }} />
         </div>}
@@ -74,7 +74,7 @@ function LevelLink({ level, index }: { level: GameLevel; index: number }) {
           <span>{durations.get(level.id)}</span>
           <span><span aria-hidden="true">·</span>{`${level.music!.recommendedBpm} BPM`}</span>
           {level.creatorModel && <span className="orbit-level-model"><span aria-hidden="true">·</span>{level.creatorModel}</span>}
-        </p> : <p id={`level-info-${level.id}`}>{level.description}</p>}
+        </p> : <p id={`level-info-${level.id}`}>{level.music && `${level.music.title} · `}{level.description}</p>}
       </div>
     </Link>
   </li>;

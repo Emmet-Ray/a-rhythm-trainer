@@ -1,13 +1,16 @@
 import { expandRhythmElements, TICKS_PER_QUARTER, type RhythmElement, type RhythmExercise } from "../../rhythm/RhythmModel";
+import type { MeasureRange } from "../../rhythm/RhythmTiming";
 
 export type RhythmPoster = { x: number; y: number; width: number; height: number; elements?: readonly RhythmElement[] };
 
 /** Extract complete beats without splitting notes or triplets. For the current studies
  * every figure fits a beat; a future cross-beat figure falls back to its intact measure. */
-export function exercisePosterExamples(exercise: RhythmExercise): readonly (readonly RhythmElement[])[] {
+export function exercisePosterExamples(exercise: RhythmExercise, range?: MeasureRange): readonly (readonly RhythmElement[])[] {
+  // The intro may teach the pulse before the figure advertised on the card.
+  const measures = range ? exercise.measures.slice(range.startMeasure, range.endMeasure) : exercise.measures;
   const figures = new Map<string, readonly RhythmElement[]>();
   const measureKeys: Set<string>[] = [];
-  for (const measure of exercise.measures) {
+  for (const measure of measures) {
     let beat: RhythmElement[] = [], ticks = 0;
     const keys = new Set<string>();
     for (const element of measure.elements) {
@@ -15,7 +18,7 @@ export function exercisePosterExamples(exercise: RhythmExercise): readonly (read
       if (ticks === TICKS_PER_QUARTER) {
         const key = JSON.stringify(beat); keys.add(key); figures.set(key, beat);
         beat = []; ticks = 0;
-      } else if (ticks > TICKS_PER_QUARTER) return exercise.measures.slice(0, 2).map(bar => bar.elements);
+      } else if (ticks > TICKS_PER_QUARTER) return measures.slice(0, 2).map(bar => bar.elements);
     }
     measureKeys.push(keys);
   }
@@ -24,12 +27,12 @@ export function exercisePosterExamples(exercise: RhythmExercise): readonly (read
   if (patterns.length === 1) return [patterns[0], [...patterns[0], ...patterns[0]]];
   if (patterns.length === 2) return patterns;
   // Keep complete bars legible on the native pixel grid, then maximize coverage.
-  const candidates = measureKeys.map((_, index) => index).filter(index => expandRhythmElements(exercise.measures[index].elements).events.length <= 8);
+  const candidates = measureKeys.map((_, index) => index).filter(index => expandRhythmElements(measures[index].elements).events.length <= 8);
   if (candidates.length < 2) return patterns.slice(0, 2);
   const first = candidates.reduce((best, index) => measureKeys[index].size > measureKeys[best].size ? index : best);
   const novelty = (index: number) => [...measureKeys[index]].filter(key => !measureKeys[first].has(key)).length;
   const second = candidates.filter(index => index !== first).reduce((best, index) => novelty(index) > novelty(best) ? index : best);
-  return [first, second].sort((a,b) => a-b).map(index => exercise.measures[index].elements);
+  return [first, second].sort((a,b) => a-b).map(index => measures[index].elements);
 }
 
 /** Tiny pixel notation for scenery, not a general score engraver. Uses the rhythm

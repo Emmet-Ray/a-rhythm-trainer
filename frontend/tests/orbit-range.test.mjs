@@ -62,7 +62,7 @@ test('局部预备先静止展示，最后按原入场间隔进入首拍；重�
 });
 test('范围校验拒绝越界、空范围和小数，已截取的范围仍可继续缩小',()=>{
   const level=gameLevels.find(level=>level.id==='comprehensive'),full=createLevelTrack(level);
-  for(const [startMeasure,endMeasure] of [[-1,1],[0,9],[2,2],[3,2],[.5,2],[0,NaN],[0,Infinity]])assert.throws(()=>selectOrbitRange(full,{startMeasure,endMeasure}),/练习范围/);
+  for(const [startMeasure,endMeasure] of [[-1,1],[0,full.range.endMeasure + 1],[2,2],[3,2],[.5,2],[0,NaN],[0,Infinity]])assert.throws(()=>selectOrbitRange(full,{startMeasure,endMeasure}),/练习范围/);
   const part=selectOrbitRange(full,{startMeasure:2,endMeasure:7});
   assert.deepEqual(selectOrbitRange(part,{startMeasure:4,endMeasure:6}),selectOrbitRange(full,{startMeasure:4,endMeasure:6}));
   assert.throws(()=>selectOrbitRange(part,{startMeasure:0,endMeasure:3}),/练习范围/);

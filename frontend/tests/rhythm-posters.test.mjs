@@ -7,7 +7,7 @@ const {gameLevels}=await server.ssrLoadModule('/src/game/catalog.ts');
 const {expandRhythmElements}=await server.ssrLoadModule('/src/rhythm/RhythmModel.ts');
 await server.close();
 const level=id=>gameLevels.find(level=>level.id===id);
-const example=id=>exercisePosterExamples(level(id).exercise);
+const example=id=>exercisePosterExamples(level(id).exercise,level(id).exampleRange);
 const starts=elements=>expandRhythmElements(elements).events.map(event=>event.startTick);
 test('single studies show their exact beat and two-beat repetition, including dots and triplets',()=>{
  for(const [id,ticks] of [['quarter',[0]],['eighth',[0,12]],['sixteenth',[0,6,12,18]],['dotted-eighth',[0,18]],['reverse-dotted-eighth',[0,6]],['small-syncopation',[0,6,18]],['triplet',[0,8,16]]]) {
@@ -22,7 +22,7 @@ test('mixed studies display both component figures; comprehensive examples are d
  assert.deepEqual(example('eighth-sixteenth').map(starts),[[0,12],[0,6,12,18]]);
  assert.deepEqual(example('eighth-triplet').map(starts),[[0,12],[0,8,16]]);
  const examples=example('comprehensive');assert.equal(examples.length,2);
- assert.deepEqual(examples,[level("comprehensive").exercise.measures[4].elements,level("comprehensive").exercise.measures[7].elements]);assert.notDeepEqual(examples[0],examples[1]);
+ assert.deepEqual(examples,[level("comprehensive").exercise.measures[8].elements,level("comprehensive").exercise.measures[15].elements]);assert.notDeepEqual(examples[0],examples[1]);
  for(const elements of examples)assert.ok(level('comprehensive').exercise.measures.some(bar=>JSON.stringify(bar.elements)===JSON.stringify(elements)));
  assert.deepEqual(exercisePosterExamples({timeSignature:{beats:4,beatType:4},measures:[]}),[]);
 });
