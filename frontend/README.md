@@ -54,7 +54,7 @@ Compose Watch 将源码变化同步到容器：前端代码和 `level-packs/` �
 | `npm run build:public` | 显式排除本地曲目，输出 `dist/` |
 | `npm run preview` | 预览上一次构建的 `dist/` |
 | `npm run validate:game` | 校验内置关卡与资源 |
-| `npm run validate:game:local` | 检查本地类型并校验内置与本地关卡、图片、音乐和轨道 |
+| `npm run validate:game:local` | 校验类型、关卡、图片、音乐，并对内置与本地关卡运行路线间距、交叉、转向和击拍容错测试 |
 
 `GAME_LOCAL_CONTENT=0` 强制禁用本地内容，`GAME_LOCAL_CONTENT=1` 显式启用；其他值报错。该开关只从启动进程的环境读取，不从 `.env` 文件读取，保持运行与构建方式明确。改变模式后需重启开发服务器；新增或删除本地关卡后若页面未更新，也应重启。
 

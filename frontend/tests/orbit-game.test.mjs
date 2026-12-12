@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createServer } from 'vite';
-const server = await createServer({ configFile: false, server: { middlewareMode: true, watch: null, ws: false }, optimizeDeps: { noDiscovery: true, include: [] } });
+import { localGameContentAliases } from '../scripts/lib/local-game-content.mjs';
+const server = await createServer({
+  configFile: false, resolve: { alias: localGameContentAliases(process.env.GAME_LOCAL_CONTENT === '1') },
+  server: { middlewareMode: true, watch: null, ws: false }, optimizeDeps: { noDiscovery: true, include: [] },
+});
 const { OrbitRound } = await server.ssrLoadModule('/src/game/core/OrbitRound.ts');
 const { createOrbitTrack, orbitPose: inputPose } = await server.ssrLoadModule('/src/game/core/OrbitTrack.ts');
 const { gameLevels }=await server.ssrLoadModule('/src/game/catalog.ts');
@@ -359,7 +363,7 @@ test('正式关卡道路不重复、不交叉，每段方向只由显式事件�
   for (const level of gameLevels) {
     const track = createLevelTrack(level);
     const keys = track.points.map(point=>`${Math.round(point.x*1e6)},${Math.round(point.y*1e6)}`);
-    assert.equal(new Set(keys).size,keys.length,level.title);
+    assert.equal(new Set(keys).size,keys.length,level.id);
     const cross=(a,b,c)=>(b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x);
     const intersects=(a,b,c,d)=>{
       if(Math.max(a.x,b.x)<Math.min(c.x,d.x)-1e-8 || Math.max(c.x,d.x)<Math.min(a.x,b.x)-1e-8
@@ -368,10 +372,10 @@ test('正式关卡道路不重复、不交叉，每段方向只由显式事件�
       return values[0]*values[1]<=0 && values[2]*values[3]<=0;
     };
     for(let i=0;i<track.points.length-1;i++) for(let j=i+2;j<track.points.length-1;j++) {
-      assert.equal(intersects(track.points[i],track.points[i+1],track.points[j],track.points[j+1]),false,level.title);
+      assert.equal(intersects(track.points[i],track.points[i+1],track.points[j],track.points[j+1]),false,`${level.id}: 路段 ${i} 与 ${j} 交叉`);
     }
     for(let i=0;i<track.points.length;i++) for(let j=i+2;j<track.points.length;j++) {
-      assert.ok(Math.hypot(track.points[i].x-track.points[j].x,track.points[i].y-track.points[j].y)>.6,'非相邻地块留有可读间距');
+      assert.ok(Math.hypot(track.points[i].x-track.points[j].x,track.points[i].y-track.points[j].y)>.6,`${level.id}: 地块 ${i} 与 ${j} 间距过小`);
     }
     let direction=1;
     for (let i=0;i<track.targets.length;i++) {

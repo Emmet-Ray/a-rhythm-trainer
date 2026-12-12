@@ -16,6 +16,8 @@ description: 为 rhythm_trainer 从乐谱图片、PDF、MIDI 或已有谱面数�
 - 读取[内容归属与注册规则](../../../frontend/src/game-content/README.md#内置内容与本地曲目包)，确定本地或内置内容。额外曲目默认放 `frontend/level-packs/levels/<id>/`；已有曲目在原目录修改。先搜索 ID，保持目录名、ID 和默认导出一致。本地内容自动发现，无需修改核心 catalog，也不强制加入 Git。
 - 开始音乐制作前读[音乐制作约定](../../../docs/GAME_MUSIC.md)及[声音与试听架构](../../../docs/ARCHITECTURE.md#声音与试听)。字段和校验以当前 [MultipartScore.ts](../../../frontend/src/game/core/MultipartScore.ts) 和 [GameLevel.ts](../../../frontend/src/game/core/GameLevel.ts) 为准，不复制整套类型到关卡。
 
+若要保留旧版作对照，给新编配独立 ID 和版本名，切勿改写旧版署名。先对照原谱检查旧版的简化，区分可复用的转录与需要重写的编配。共用谱料放在 `frontend/level-packs/arrangements/<曲目>/`，两版独立导入，不从另一关的入口或最终混音反推乐谱。抽取前后比较旧版编译结果、击拍、路线及视觉，防止改变旧版体验。
+
 ## 读谱并建立演奏顺序
 
 输入包含 `.mid`／`.midi` 时，先读 [MIDI 制作流程](references/midi-workflow.md)，解析演奏事件、核对声部与完整时间轴，再进入音乐与击拍编写。MIDI 已记录实际演奏顺序；以下展开反复等步骤针对纸面谱，不对 MIDI 重复展开。
@@ -38,7 +40,9 @@ description: 为 rhythm_trainer 从乐谱图片、PDF、MIDI 或已有谱面数�
 - 规则的等长小节可复用 [KeyboardScore.ts](../../../frontend/src/game/audio/KeyboardScore.ts)。`performKeyboardPart` 默认带 swing；直拍曲明确传 `.5`。弱起、变拍号和独立复调用明确拍位或适合的制作函数表达；不要把不适用的谱面塞入等长小节辅助函数。
 - 可选伴奏使用 [harmony.ts](../../../frontend/src/game-content/shared/harmony.ts) 或曲目自己的制作函数，结果仍是普通声部。已有完整配器时按谱保留；只有单旋律时先保留独奏，用户要求编配或任务已明确授权时再添加伴奏，并记录新增内容。
 
-先运行 `compileMultipartScore` 检查音符、引用和小节边界，再检查击拍分布。音量按音乐制作约定调节，不把“没有削波”当作混音已合格。
+编配前为各段选定玩家能听出的演奏任务。让主奏长音下的应答、低音行进或和声重音承担有意义的接力；留白也可以是乐句的一部分。密集花音可保留实际演奏，仅选择可辨认的骨干音作为目标。不要用自动声部齐奏遮住玩家没敲的音。
+
+先运行 `compileMultipartScore` 检查音符、引用和小节边界，再按推荐 BPM 将相邻击拍差换算成毫秒，检查最短连击、最长空档、同拍跨声部组合和各段交接。找出起音最密的相邻两小节做混音检查，另选击拍最密的片段试打，两者不一定相同。音量按音乐制作约定调节，不把“没有削波”当作混音已合格。
 
 ## 路线与入口
 
