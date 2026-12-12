@@ -110,3 +110,47 @@ test('more than sixteen channels, cross-part hits and repeated pitches keep inde
   assert.equal(synth.events.find(e=>e.kind==='off'&&e.channel===b.channel).time,11.45);
   player.stop();await new Promise(r=>setTimeout(r,80));assert.equal(synth.destroyed,true);
 });
+
+test('GS waits for held notes and audible releases, then retires silent voices even with a stale count', async t => {
+  t.mock.method(globalThis, 'fetch', async () => ({ok:true, arrayBuffer:async()=>new ArrayBuffer(8)}));
+  let poll;
+  t.mock.method(globalThis, 'setInterval', callback => { poll = callback; });
+  const boundary = {offset:{value:0}, connect(){}, disconnect(){}, start(){}, stop(){}};
+  let sample = .0001;
+  const meter = {getFloatTimeDomainData(data){ data[0] = sample; }, disconnect(){}};
+  const context = {
+    currentTime:0, sampleRate:48000, audioWorklet:{addModule:async()=>{}}, destination:{},
+    createGain:()=>({gain:{setValueAtTime(){},linearRampToValueAtTime(){},cancelAndHoldAtTime(){}},connect(){},disconnect(){}}),
+    createConstantSource:()=>boundary, createAnalyser:()=>meter,
+  };
+  const score = {
+    title:'Sustained release', recommendedBpm:60, bars:[4,4], sections:[], soundFont:{file:'/release.sf2',gain:1},
+    parts:[{id:'line',name:'line',preset:{kind:'melodic',program:48},
+      notes:[{id:'held',beat:3,duration:3,midi:68,velocity:.5}]}],
+    hits:[[{partId:'line',noteId:'held'}]],
+  };
+  const track = selectOrbitRange(createOrbitTrack(score), {startMeasure:0,endMeasure:1});
+  const player = await prepareSoundFontMusic(context, score, track, 60);
+  t.after(() => player.stop());
+  const synth = instances.at(-1);
+  synth.voiceCount = 1;
+  player.start({audioTimeAt:ms=>ms/1000}, 'automatic');
+  let completions = 0;
+  player.finish(() => completions++);
+  context.currentTime = 4;
+  boundary.onended();
+  assert.equal(meter.fftSize, undefined, 'the sustained note continues beyond the selected range');
+  context.currentTime = 6.1;
+  poll();
+  assert.equal(completions, 0, 'an empty meter needs a full audio window');
+  context.currentTime = 7;
+  poll();
+  assert.equal(completions, 0, 'even a quiet release must finish');
+  sample = 0;
+  context.currentTime = 8;
+  poll();
+  poll();
+  assert.equal(completions, 1);
+  assert.equal(synth.destroyed, true);
+  assert.equal(boundary.onended, null);
+});

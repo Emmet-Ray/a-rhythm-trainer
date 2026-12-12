@@ -377,7 +377,7 @@ export class OrbitRoad {
       }
       let label = this.speedLabels.get(tile);
       if (!label) {
-        const text = halfTurnBeats === .5 ? "2×" : halfTurnBeats === 8 ? "⅛" : halfTurnBeats === 4 ? "¼" : halfTurnBeats === 2 ? "½" : "1×";
+        const text = halfTurnBeats <= 1 ? `${1 / halfTurnBeats}×` : halfTurnBeats === 8 ? "⅛" : halfTurnBeats === 4 ? "¼" : "½";
         label = this.scene.add.text(0, 0, text, { fontFamily: "sans-serif", fontStyle: "bold" }).setOrigin(.5);
         this.speedLabels.set(tile, label);
       }

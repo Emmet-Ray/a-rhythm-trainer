@@ -78,6 +78,7 @@ export async function prepareSoundFontMusic(context: AudioContext, score: MusicS
   let poll: ReturnType<typeof setInterval> | undefined;
   let done: (() => void) | undefined;
   let lastOff = 0;
+  let tail: { meter: AnalyserNode; samples: Float32Array<ArrayBuffer>; readyAt: number } | undefined;
   let rejectInitialization: ((reason: Error) => void) | undefined;
   function abort() {
     destroy(); rejectInitialization?.(new DOMException("音色加载已取消", "AbortError"));
@@ -95,6 +96,7 @@ export async function prepareSoundFontMusic(context: AudioContext, score: MusicS
       boundary = undefined;
     }
     backingOutput.disconnect(); output.disconnect();
+    tail?.meter.disconnect(); tail = undefined;
     synth.destroy();
   }
   signal?.addEventListener("abort", abort, { once: true });
@@ -160,7 +162,21 @@ export async function prepareSoundFontMusic(context: AudioContext, score: MusicS
   }
   function finishIfSilent() {
     // This timer only observes completion. All note on/off events run on the audio thread.
-    if (!done || !boundaryEnded || context.currentTime < lastOff + .05 || synth.voiceCount > 0 || destroyed) return;
+    if (!done || !boundaryEnded || context.currentTime < lastOff + .05 || destroyed) return;
+    // A muted backing channel can still report voices indefinitely. Only after
+    // the last note-off, check a full window of actual output before retiring it.
+    if (synth.voiceCount > 0) {
+      if (!tail) {
+        const meter = context.createAnalyser();
+        meter.fftSize = 8192;
+        output.connect(meter);
+        tail = { meter, samples: new Float32Array(meter.fftSize),
+          readyAt: context.currentTime + meter.fftSize / context.sampleRate };
+      }
+      if (context.currentTime < tail.readyAt) return;
+      tail.meter.getFloatTimeDomainData(tail.samples);
+      if (tail.samples.some(value => value !== 0)) return;
+    }
     const callback = done; done = undefined;
     destroy(); callback();
   }

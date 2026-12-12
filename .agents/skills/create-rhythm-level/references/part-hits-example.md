@@ -1,36 +1,37 @@
-# 跨声部击拍的最小例子
+# 同一份乐谱，选择不同练习声部
 
-这是一小节虚构数据，只说明“声部”和“击拍职责”相互独立。按仓库当前 `MultipartScore` 类型编写，导入路径按 `frontend/level-packs/levels/<id>/score.ts` 编写，放进其他目录时调整相对路径。
+这段虚构的钢琴谱中，右手奏主旋律，左手奏低音。按[练习声部约定](../../../../docs/GAME_MUSIC.md#练习声部)在制作时选择其中一条。以下导入路径以 `frontend/level-packs/levels/<id>/score.ts` 为例。
 
 ```ts
-import type { MultipartScore } from "../../../src/game/core/MultipartScore.ts";
-import { generalUserFile, generalUserPresets } from "../../../src/game-content/shared/audio/generalUser.ts";
+import { hitsFromParts, type MultipartScore, type MusicPart } from "../../../src/game/core/MultipartScore";
+import { generalUserFile, generalUserPresets } from "../../../src/game-content/shared/audio/generalUser";
 
+const melody: MusicPart = {
+  id: "upper", name: "右手旋律", preset: generalUserPresets.piano,
+  notes: [
+    { id: "a", beat: 0, duration: 1, midi: 72, velocity: .6 },
+    { id: "b", beat: 1, duration: 1, midi: 74, velocity: .6 },
+    { id: "c", beat: 2, duration: 2, midi: 76, velocity: .6 },
+  ],
+};
+const bass: MusicPart = {
+  id: "lower", name: "左手低音", preset: generalUserPresets.piano,
+  notes: [
+    { id: "root", beat: 0, duration: 2, midi: 48, velocity: .4 },
+    { id: "fifth", beat: 3, duration: 1, midi: 55, velocity: .4 },
+  ],
+};
+
+const practice = melody; // 用户指定练左手时改用 bass
 export const music: MultipartScore = {
-  title: "跨声部示例", recommendedBpm: 100,
+  title: "声部示例", recommendedBpm: 100,
   soundFont: { file: generalUserFile, gain: 1 },
   bars: [4], sections: [],
-  parts: [
-    { id: "upper", name: "钢琴上声部", preset: generalUserPresets.piano, notes: [
-      { id: "a", beat: 0, duration: 1, midi: 72, velocity: .5 },
-      { id: "b", beat: 1, duration: 1, midi: 74, velocity: .5 },
-      { id: "c", beat: 2, duration: 2, midi: 76, velocity: .5 },
-    ] },
-    { id: "lower", name: "钢琴下声部", preset: generalUserPresets.piano, notes: [
-      { id: "bass", beat: 0, duration: 4, midi: 48, velocity: .25 },
-      { id: "answer", beat: 2, duration: 1, midi: 55, velocity: .4 },
-      { id: "ending", beat: 3, duration: 1, midi: 60, velocity: .45 },
-    ] },
-  ],
-  hits: [
-    [{ partId: "upper", noteId: "a" }],
-    [{ partId: "upper", noteId: "b" }],
-    [{ partId: "upper", noteId: "c" }, { partId: "lower", noteId: "answer" }],
-    [{ partId: "lower", noteId: "ending" }],
-  ],
+  parts: [melody, bass],
+  hits: hitsFromParts([practice]),
 };
 ```
 
-击拍拍位为 `[0, 1, 2, 3]`。拍位 2 的一次击拍同时触发两个声部，并分别按两拍、一拍释放；最后一次由下声部接力。`lower/bass` 未归属任何击拍，挑战中自动演奏。示范演奏六个音符各一次，包含这个自动低音。
-
-两个声部都用钢琴，但保留各自身份；换音色不会改变击拍映射。实际曲目可以有任意适合谱面的声部，示例中的音色、力度和数量不是默认要求。
+- 默认练旋律，击拍拍位为 `[0, 1, 2]`。最后一个旋律音保持两拍，拍位 3 的低音自动响起。
+- 指定练左手，击拍拍位为 `[0, 3]`。拍位 2 是左手休止，右手仍自动奏出旋律。
+- 两种编排在拍位 0 都只触发选中的声部。示范均演奏完整五个音。改变练习声部后，按新击拍重新设计路线。

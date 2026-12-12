@@ -1,4 +1,5 @@
 import type Phaser from "phaser";
+import type { OrbitSpeedChange } from "../core/OrbitTrack";
 
 /** 位图笔画对齐统一屏幕网格，避免粗化滤镜吞掉旋涡/分数字符。 */
 export function drawPixelGlyph(g: Phaser.GameObjects.Graphics, rows: readonly string[], x: number, y: number, cell: number, color: number, alpha = 1) {
@@ -76,10 +77,10 @@ const digits: Record<string, readonly string[]> = {
   "/": ["001", "001", "010", "100", "100"],
 };
 const speedGlyphs = new Map<number, readonly string[]>();
-export function pixelSpeedGlyph(halfTurnBeats: .5 | 1 | 2 | 4 | 8): readonly string[] {
+export function pixelSpeedGlyph(halfTurnBeats: OrbitSpeedChange["halfTurnBeats"]): readonly string[] {
   const cached = speedGlyphs.get(halfTurnBeats);
   if (cached) return cached;
-  const label = halfTurnBeats < 1 ? "2×" : halfTurnBeats === 1 ? "1×" : `1/${halfTurnBeats}`;
+  const label = halfTurnBeats <= 1 ? `${1 / halfTurnBeats}×` : `1/${halfTurnBeats}`;
   const rows = Array.from({ length: 5 }, (_, row) => [...label].map(char => digits[char][row]).join("0"));
   speedGlyphs.set(halfTurnBeats, rows);
   return rows;

@@ -8,6 +8,7 @@ const server = await createServer({
 });
 const { OrbitRound } = await server.ssrLoadModule('/src/game/core/OrbitRound.ts');
 const { createOrbitTrack, orbitPose: inputPose } = await server.ssrLoadModule('/src/game/core/OrbitTrack.ts');
+const { pixelSpeedGlyph } = await server.ssrLoadModule('/src/game/rendering/PixelDrawing.ts');
 const { gameLevels }=await server.ssrLoadModule('/src/game/catalog.ts');
 const { createLevelTrack }=await server.ssrLoadModule('/src/game/core/GameLevel.ts');
 const quarter = createOrbitTrack(gameLevels[0].exercise, gameLevels[0].twirlTiles);
@@ -359,6 +360,27 @@ test('普通地块不反转，转向在到达时只改变后续方向，重试�
   assert.ok(plain.directions.every(direction=>direction===1), '不会为了短弧自动反转');
   for (const events of [[0],[16],[1,1],[1.5]]) assert.throws(()=>createOrbitTrack(gameLevels[0].exercise,events), /转向地块/);
 });
+test('四倍转速让三十二分三连音的地块分开，落地变速不改变击拍', () => {
+  const notes = [0, 1 / 12, 2 / 12, .25, 1.25].map((beat, i) => ({
+    id: String(i), beat, duration: 1 / 12, midi: 72, velocity: .7,
+  }));
+  const source = {
+    title: '三连音', recommendedBpm: 128, bars: [4], sections: [], soundFont: {file: 'test.sf2', gain: 1},
+    parts: [{id: 'lead', name: '旋律', preset: {kind: 'melodic', program: 0}, notes}],
+    hits: notes.map(n => [{partId: 'lead', noteId: n.id}]),
+  };
+  const track = createOrbitTrack(source, [2, 3], [{beat: 0, halfTurnBeats: .25}, {beat: .25, halfTurnBeats: 1}]);
+  assert.deepEqual(track.targets, notes.map(n => n.beat));
+  assert.deepEqual(track.radiansPerBeat.slice(0, 5), [1, 4, 4, 4, 1].map(n => n * Math.PI));
+  for (let i = 1; i <= 3; i++) {
+    const a = track.points[i - 1], b = track.points[i + 1];
+    assert.ok(Math.hypot(a.x - b.x, a.y - b.y) > .6);
+  }
+  assert.notDeepEqual(pixelSpeedGlyph(.25), pixelSpeedGlyph(.5));
+  assert.throws(() => createOrbitTrack(source, [], [{beat: 0, halfTurnBeats: .125}]), /半圈拍数/);
+  assert.throws(() => createOrbitTrack(source, [], [{beat: 0, halfTurnBeats: .25}]), /一整圈/);
+});
+
 test('正式关卡道路不重复、不交叉，每段方向只由显式事件决定', () => {
   for (const level of gameLevels) {
     const track = createLevelTrack(level);

@@ -3,8 +3,10 @@ import type { MusicScore } from "./MusicScore";
 import type { RhythmExercise } from "../../rhythm/RhythmModel";
 import { createExerciseTimeline, type MeasureRange } from "../../rhythm/RhythmTiming";
 
+const halfTurnOptions = [.25, .5, 1, 2, 4, 8] as const;
+
 /** beat 为从零开始的四分拍位；落地后影响下一圆弧，不改变音乐 BPM。 */
-export type OrbitSpeedChange = { beat: number; halfTurnBeats: .5 | 1 | 2 | 4 | 8 };
+export type OrbitSpeedChange = { beat: number; halfTurnBeats: typeof halfTurnOptions[number] };
 
 type OrbitSource = RhythmExercise | MusicScore;
 
@@ -42,8 +44,8 @@ export function createOrbitTrack(source: OrbitSource, twirlTiles: readonly numbe
   const { targets, durationBeats, measureStarts } = sourceTimeline(source);
   const speedTiles = speedChanges.map(change => {
     const tile = targets.findIndex(beat => Math.abs(beat - change.beat) < 1e-9) + 1;
-    if (tile < 1 || tile >= targets.length || ![.5, 1, 2, 4, 8].includes(change.halfTurnBeats)) {
-      throw new Error("转速事件必须对应已有的中间目标，半圈拍数只能是半、一、二、四或八拍。");
+    if (tile < 1 || tile >= targets.length || !halfTurnOptions.includes(change.halfTurnBeats)) {
+      throw new Error("转速事件必须对应已有的中间目标，半圈拍数只能是四分之一、半、一、二、四或八拍。");
     }
     return { tile, halfTurnBeats: change.halfTurnBeats };
   });
@@ -51,7 +53,7 @@ export function createOrbitTrack(source: OrbitSource, twirlTiles: readonly numbe
   const speeds = new Map(speedTiles.map(change => [change.tile, change.halfTurnBeats]));
   // 与 angles/directions 同下标：第 i 段从 points[i] 绕到 points[i + 1]。
   const radiansPerBeat: number[] = [];
-  let halfTurnBeats: .5 | 1 | 2 | 4 | 8 = 1;
+  let halfTurnBeats: typeof halfTurnOptions[number] = 1;
   if (!targets.length) throw new Error("游戏关卡至少需要一个敲击目标。");
   const points = [{ x: 0, y: 0 }];
   const angles = [Math.PI];
