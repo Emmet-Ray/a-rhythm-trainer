@@ -1,5 +1,6 @@
 import { defaultFilter } from "cmdk";
-import { Search, X } from "lucide-react";
+import * as Select from "@radix-ui/react-select";
+import { Check, ChevronDown, Search, X } from "lucide-react";
 import { useRef } from "react";
 import { Link } from "react-router";
 import { gameLevels, getOrbitTheme, DEFAULT_ORBIT_THEME } from "../catalog";
@@ -13,11 +14,40 @@ import "./OrbitGame.css";
 const musicLevels = gameLevels.filter(level => level.category !== "rhythm");
 const rhythmLevels = gameLevels.filter(level => level.category === "rhythm");
 const songsPerPage = 15;
+const creatorModels = [...new Set(musicLevels.flatMap(level => level.creatorModel ? [level.creatorModel] : []))];
+const allModels = "all";
 // Static catalog metadata: selecting a category must not rebuild every route.
 const durations = new Map(musicLevels.map(level => {
   const seconds = Math.round(createLevelTrack(level).durationBeats * 60 / level.music!.recommendedBpm);
   return [level.id, `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`];
 }));
+
+function ModelFilter({ value, songs, onChange }: {
+  value: string; songs: readonly GameLevel[]; onChange: (value: string) => void;
+}) {
+  const options = [
+    { id: allModels, label: "全部模型", count: songs.length },
+    ...creatorModels.map(model => ({
+      id: model, label: model, count: songs.filter(song => song.creatorModel === model).length,
+    })),
+  ];
+  return <Select.Root value={value} onValueChange={onChange}>
+    <Select.Trigger className="record-filter-trigger orbit-model-filter" aria-label="创作模型">
+      <Select.Value /><Select.Icon asChild><ChevronDown size={16} aria-hidden="true" /></Select.Icon>
+    </Select.Trigger>
+    <Select.Portal>
+      <Select.Content className="record-filter-menu orbit-model-menu" position="popper" align="end" sideOffset={6} collisionPadding={12}>
+        <Select.Viewport>{options.map(option =>
+          <Select.Item key={option.id} value={option.id} className="record-filter-option">
+            <Select.ItemIndicator className="orbit-model-check"><Check size={16} aria-hidden="true" /></Select.ItemIndicator>
+            <Select.ItemText>{option.label}</Select.ItemText>
+            <span className="orbit-model-count" aria-hidden="true">{option.count}</span>
+          </Select.Item>
+        )}</Select.Viewport>
+      </Select.Content>
+    </Select.Portal>
+  </Select.Root>;
+}
 
 function LevelLink({ level, index }: { level: GameLevel; index: number }) {
   const theme = level.visualTheme ?? getOrbitTheme(DEFAULT_ORBIT_THEME);
@@ -45,16 +75,18 @@ function LevelLink({ level, index }: { level: GameLevel; index: number }) {
 export default function GameLevelsPage() {
   const [category, setCategory] = useBrowsingState<"music" | "rhythm">("game:category", "music");
   const [query, setQuery] = useBrowsingState("game:song-query", "");
+  const [model, setModel] = useBrowsingState("game:creator-model", allModels);
   const [songPage, setSongPage] = useBrowsingState("game:song-page", 1);
   const searchInput = useRef<HTMLInputElement>(null);
   const songList = useRef<HTMLUListElement>(null);
   const term = query.normalize("NFKC").trim();
-  const matchingSongs = term
+  const titleMatches = term
     ? musicLevels.map(level => ({ level, score: defaultFilter(level.title.normalize("NFKC"), term) }))
       .filter(({ score }) => score > 0)
       .sort((a, b) => b.score - a.score)
       .map(({ level }) => level)
     : musicLevels;
+  const matchingSongs = model === allModels ? titleMatches : titleMatches.filter(level => level.creatorModel === model);
   const { page, pages, start, end } = pageBounds(matchingSongs.length, songPage, songsPerPage);
 
   function changeQuery(value: string) {
@@ -75,21 +107,28 @@ export default function GameLevelsPage() {
         <button type="button" aria-pressed={category === "music"} onClick={() => setCategory("music")}>曲目</button>
         <button type="button" aria-pressed={category === "rhythm"} onClick={() => setCategory("rhythm")}>基础节奏</button>
       </div>
-      {category === "music" && <Pagination page={page} pages={pages} onChange={changePage} label="曲目分页" compact />}
-      {category === "music" && <div className="orbit-song-search" role="search">
-        <Search size={17} aria-hidden="true" />
-        <input ref={searchInput} type="search" aria-label="搜索歌名" placeholder="搜索歌名" value={query}
-          onChange={event => changeQuery(event.target.value)} />
-        {query && <button type="button" aria-label="清除歌名搜索" onClick={() => {
-          changeQuery("");
-          searchInput.current?.focus();
-        }}><X size={16} aria-hidden="true" /></button>}
+      {category === "music" && <Pagination page={page} pages={pages} onChange={changePage} label="曲目分页" compact
+        showSinglePage={titleMatches.length > songsPerPage} />}
+      {category === "music" && <div className="orbit-song-tools">
+        {creatorModels.length > 0 && <ModelFilter value={model} songs={titleMatches} onChange={value => {
+          setModel(value);
+          setSongPage(1);
+        }} />}
+        <div className="orbit-song-search" role="search">
+          <Search size={17} aria-hidden="true" />
+          <input ref={searchInput} type="search" aria-label="搜索歌名" placeholder="搜索歌名" value={query}
+            onChange={event => changeQuery(event.target.value)} />
+          {query && <button type="button" aria-label="清除歌名搜索" onClick={() => {
+            changeQuery("");
+            searchInput.current?.focus();
+          }}><X size={16} aria-hidden="true" /></button>}
+        </div>
       </div>}
     </div>
     <section hidden={category !== "music"} className="orbit-level-group orbit-level-group--music" aria-labelledby="music-levels-heading">
       <h2 id="music-levels-heading" className="sr-only">曲目</h2>
       <p role="status" className={matchingSongs.length ? "sr-only" : "orbit-song-empty"}>
-        {term && (matchingSongs.length ? `找到 ${matchingSongs.length} 首曲目` : "没有找到匹配的曲目")}
+        {(term || model !== allModels) && (matchingSongs.length ? `找到 ${matchingSongs.length} 首曲目` : "没有找到匹配的曲目")}
       </p>
       <ul ref={songList} tabIndex={-1} className="orbit-level-list">
         {matchingSongs.slice(start, end).map((level, index) => <LevelLink key={level.id} level={level} index={index} />)}

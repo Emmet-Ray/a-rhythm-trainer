@@ -1,14 +1,15 @@
 import { ChevronLeft, ChevronRight } from "lucide-react";
 
-export function Pagination({ page, pages, onChange, label, disabled = false, compact = false }: {
+export function Pagination({ page, pages, onChange, label, disabled = false, compact = false, showSinglePage = false }: {
   page: number;
   pages: number;
   onChange: (page: number) => void;
   label: string;
   disabled?: boolean;
   compact?: boolean;
+  showSinglePage?: boolean;
 }) {
-  if (pages <= 1) return null;
+  if (pages <= 1 && !showSinglePage) return null;
   return (
     <nav className="pagination text-actions" aria-label={label}>
       <button type="button" aria-label={compact ? "上一页" : undefined} disabled={disabled || page === 1} onClick={() => onChange(page - 1)}>

@@ -32,6 +32,7 @@ async page => {
     }
     return { levels: gameLevels.map(level => ({
       id: level.id, title: level.title, versionLabel: level.versionLabel, theme: level.visualTheme?.id ?? DEFAULT_ORBIT_THEME,
+      model: level.category !== 'rhythm' ? level.creatorModel : undefined,
     })),
       songCount: gameLevels.filter(level => level.category !== 'rhythm').length, themes: orbitThemes.map(theme => theme.id) };
   });
@@ -70,6 +71,49 @@ async page => {
     await pager.getByText(`1 / ${totalPages}`, { exact: true }).waitFor();
   } else if (await pager.count()) {
     throw Error('Single-page song catalog shows pagination');
+  }
+  const models = [...new Set(content.levels.map(level => level.model).filter(Boolean))];
+  const filter = page.getByRole('combobox', { name: '创作模型' });
+  const chooseModel = async name => {
+    await filter.click();
+    await page.getByRole('option', { name, exact: true }).click();
+  };
+  const toolbar = () => page.locator('.orbit-catalog-toolbar').evaluate(bar =>
+    [...bar.children, ...bar.querySelector('.orbit-song-tools').children].map(child => {
+      const { x, y, width, height } = child.getBoundingClientRect();
+      return [x, y, width, height];
+    }));
+  const initial = await toolbar();
+  for (const model of models) {
+    await chooseModel(model);
+    const expected = content.levels.filter(level => level.model === model);
+    const links = await songCards.evaluateAll(cards => cards.map(card => card.getAttribute('href')));
+    if (links.join() !== expected.slice(0, songsPerPage).map(level => '/game/' + level.id).join()) {
+      throw Error('Incorrect first page after filtering by ' + model);
+    }
+    if (JSON.stringify(await toolbar()) !== JSON.stringify(initial)) throw Error('Model selection moved the toolbar');
+    if (totalPages > 1 && expected.length <= songsPerPage) {
+      await pager.getByText('1 / 1', { exact: true }).waitFor();
+      if (await pager.locator('button:disabled').count() !== 2) throw Error('Single-page arrows should be disabled');
+    }
+    await search.fill(expected[0].title);
+    await songCards.first().waitFor();
+    if (await songCards.evaluateAll((cards, allowed) => cards.some(card =>
+      !allowed.includes(card.getAttribute('href'))), expected.map(level => '/game/' + level.id))) {
+      throw Error('Title search ignored the selected model');
+    }
+    await page.getByRole('button', { name: '清除歌名搜索' }).click();
+  }
+  if (models.length) {
+    await songCards.first().click();
+    await page.getByRole('link', { name: '关卡列表' }).click();
+    if (await filter.textContent() !== models.at(-1)) throw Error('Returning from a song lost the selected model');
+    await page.getByRole('button', { name: '基础节奏', exact: true }).click();
+    await filter.waitFor({ state: 'hidden' });
+    await page.getByRole('button', { name: '曲目', exact: true }).click();
+    if (await filter.textContent() !== models.at(-1)) throw Error('Category change lost the selected model');
+    await chooseModel('全部模型');
+    await song.waitFor();
   }
   for (const level of content.levels.filter(level => level.versionLabel)) {
     await search.fill(level.title);
