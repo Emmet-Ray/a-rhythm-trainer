@@ -1,3 +1,4 @@
+import { creditGroups, type SongCredits } from "../core/SongCredits";
 import { orbitThemeStyle, type OrbitTheme } from "../rendering/OrbitTheme";
 import { useRef, useState } from "react";
 import { Modal } from "../../ui/Modal";
@@ -5,7 +6,7 @@ import type { MeasureRange } from "../../rhythm/RhythmTiming";
 
 /** 设置以草稿编辑；取消不改变当前关卡，应用后回到准备状态。 */
 export function GameSettingsDialog({ bpm, defaultBpm, range, measureCount, theme, sections = [], about, onApply, onClose }: {
-  about?: { title: string; credit: string; description: string };
+  about?: { song?: SongCredits; title: string; credit: string; description: string };
   sections?: readonly { measure: number; title: string }[]; theme: OrbitTheme; bpm: number; defaultBpm: number; range: MeasureRange; measureCount: number;
   onApply: (bpm: number, range: MeasureRange) => void; onClose: () => void;
 }) {
@@ -53,7 +54,16 @@ export function GameSettingsDialog({ bpm, defaultBpm, range, measureCount, theme
             }}>{measures.map(index => <option key={index} value={index + 1}>{measureLabel(index)}</option>)}</select>
           </div>
         </section>
-        {about && <section className="orbit-setting-row orbit-about" aria-labelledby="orbit-about-title"><h3 id="orbit-about-title">关于乐曲</h3><div><h4>{about.title}</h4><p>{about.credit}</p><p>{about.description}</p></div></section>}
+        {about && <section className="orbit-setting-row orbit-about" aria-labelledby="orbit-about-title">
+          <h3 id="orbit-about-title">关于乐曲</h3>
+          <div>
+            <h4>{about.title}</h4>
+            {about.song && <dl>{creditGroups(about.song).map(({ label, people }) =>
+              <div key={label}><dt>{label}</dt><dd>{people.map(person => person.name).join("、")}</dd></div>
+            )}</dl>}
+            <p>{about.credit}</p><p>{about.description}</p>
+          </div>
+        </section>}
       </div>
       <div className="app-dialog-footer"><button type="button" onClick={close}>取消</button><button className="app-dialog-primary" type="submit">应用设置</button></div>
     </form>}

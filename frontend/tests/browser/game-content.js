@@ -8,7 +8,7 @@ async page => {
       { provider: 'deepseek', deepseek: { configured: true, models: ['deepseek-chat'] }, chatgpt: { configured: false, models: [] } } :
       { status: 'ready', message: '' } }));
   await page.goto(origin + '/game');
-  const search = page.getByRole('searchbox', { name: '搜索歌名' });
+  const search = page.getByRole('searchbox', { name: '搜索歌名或作者' });
   const song = page.getByRole('link', { name: '开始微光', exact: true });
   await search.fill('　微　');
   await song.waitFor();
@@ -18,13 +18,14 @@ async page => {
   await page.getByRole('button', { name: '基础节奏', exact: true }).click();
   await search.waitFor({ state: 'hidden' });
   await page.getByRole('button', { name: '曲目', exact: true }).click();
-  await page.getByRole('button', { name: '清除歌名搜索' }).click();
+  await page.getByRole('button', { name: '清除曲目搜索' }).click();
   await song.waitFor();
   if (await search.inputValue() !== '' || !await search.evaluate(input => document.activeElement === input)) {
     throw Error('Clearing song search did not restore the input and focus');
   }
   const content = await page.evaluate(async () => {
     const { gameLevels, orbitThemes, gameImages, DEFAULT_ORBIT_THEME } = await import('/src/game/catalog.ts');
+    const { creditGroups } = await import('/src/game/core/SongCredits.ts');
     const { soundFontBanks } = await import('/src/game/catalog.ts');
     for (const url of [...gameImages.map(image => image.url), ...soundFontBanks.map(sample => sample.file)]) {
       const response = await fetch(url);
@@ -32,6 +33,7 @@ async page => {
     }
     return { levels: gameLevels.map(level => ({
       id: level.id, title: level.title, versionLabel: level.versionLabel, theme: level.visualTheme?.id ?? DEFAULT_ORBIT_THEME,
+      people: level.song ? creditGroups(level.song).flatMap(group => group.people) : [],
       model: level.category !== 'rhythm' ? level.creatorModel : undefined,
     })),
       songCount: gameLevels.filter(level => level.category !== 'rhythm').length, themes: orbitThemes.map(theme => theme.id) };
@@ -40,6 +42,21 @@ async page => {
   await page.setViewportSize({ width: 1440, height: 1000 });
   const pager = page.getByRole('navigation', { name: '曲目分页' });
   const songCards = page.getByRole('region', { name: '曲目', exact: true }).getByRole('link');
+  await page.evaluate(() => document.fonts.ready);
+  for (const width of [390, 1440]) {
+    await page.setViewportSize({ width, height: 1000 });
+    const inline = await songCards.evaluateAll(cards => cards.map(card => {
+      const row = card.querySelector('.orbit-song-heading');
+      const title = row.querySelector('h3').getBoundingClientRect();
+      const artist = row.querySelector('.orbit-level-artist > [aria-hidden]').getBoundingClientRect();
+      if (row.scrollWidth > row.clientWidth || row.getBoundingClientRect().height > title.height + 1 ||
+          (artist.width && (artist.left < title.right || artist.top >= title.bottom))) {
+        throw Error('Artist changed title layout: ' + card.href);
+      }
+      return artist.width > 0;
+    }));
+    if (!inline.some(Boolean)) throw Error('No inline credits at ' + width);
+  }
   await song.hover();
   const frameInsets = await song.evaluate(async card => {
     await Promise.all(card.getAnimations().map(animation => animation.finished));
@@ -67,7 +84,7 @@ async page => {
     await search.fill('微');
     await song.waitFor();
     await pager.waitFor({ state: 'hidden' });
-    await page.getByRole('button', { name: '清除歌名搜索' }).click();
+    await page.getByRole('button', { name: '清除曲目搜索' }).click();
     await pager.getByText(`1 / ${totalPages}`, { exact: true }).waitFor();
   } else if (await pager.count()) {
     throw Error('Single-page song catalog shows pagination');
@@ -84,6 +101,35 @@ async page => {
       return [x, y, width, height];
     }));
   const initial = await toolbar();
+  const author = page.getByRole('button', { name: '歌曲作者' });
+  const people = content.levels.flatMap(level => level.people);
+  const example = people.find(person => person.aliases?.length) ?? people[0];
+  const query = example.aliases?.[0] ?? example.name;
+  const works = content.levels.filter(level => level.people.some(person => person.id === example.id));
+  if (totalPages > 1) await pager.getByRole('button', { name: '下一页' }).click();
+  await author.click();
+  const input = page.getByRole('combobox', { name: '搜索作者' });
+  await input.fill(query);
+  const option = page.getByRole('option', { name: example.name, exact: true });
+  await option.waitFor();
+  if (await option.locator('.orbit-catalog-count').textContent() !== String(works.length)) throw Error('Incorrect author count');
+  await option.click();
+  if (JSON.stringify(await toolbar()) !== JSON.stringify(initial)) throw Error('Author selection moved the toolbar');
+  const selected = await songCards.evaluateAll(cards => cards.map(card => card.getAttribute('href')));
+  if (selected.join() !== works.slice(0, songsPerPage).map(level => '/game/' + level.id).join()) throw Error('Wrong songs for author');
+  await search.fill(query);
+  if (await songCards.count() !== Math.min(works.length, songsPerPage)) throw Error('Alias search lost a song');
+  if (works[0].model) await chooseModel(works[0].model);
+  await songCards.first().click();
+  await page.getByRole('link', { name: '关卡列表' }).click();
+  await page.getByRole('button', { name: '基础节奏', exact: true }).click();
+  await author.waitFor({ state: 'hidden' });
+  await page.getByRole('button', { name: '曲目', exact: true }).click();
+  if (await author.textContent() !== example.name || await search.inputValue() !== query) throw Error('Lost author or query');
+  await author.click();
+  await page.getByRole('option', { name: '全部作者', exact: true }).click();
+  await page.getByRole('button', { name: '清除曲目搜索' }).click();
+  if (works[0].model) await chooseModel('全部模型');
   for (const model of models) {
     await chooseModel(model);
     const expected = content.levels.filter(level => level.model === model);
@@ -102,7 +148,7 @@ async page => {
       !allowed.includes(card.getAttribute('href'))), expected.map(level => '/game/' + level.id))) {
       throw Error('Title search ignored the selected model');
     }
-    await page.getByRole('button', { name: '清除歌名搜索' }).click();
+    await page.getByRole('button', { name: '清除曲目搜索' }).click();
   }
   if (models.length) {
     await songCards.first().click();
@@ -122,10 +168,12 @@ async page => {
   }
   for (const level of content.levels) {
     await page.goto(origin + '/game/' + level.id); await ready();
-    if (level.versionLabel) {
+    if (level.people.length) {
       if (await page.locator('#orbit-heading').textContent() !== level.title) throw Error('Incorrect title: ' + level.id);
       await page.getByRole('button', { name: '练习设置', exact: true }).click();
-      if (!(await page.locator('.orbit-about').innerText()).includes(level.versionLabel)) throw Error('Missing version: ' + level.id);
+      const credits = await page.locator('.orbit-about dl').innerText();
+      if (level.people.some(person => !credits.includes(person.name))) throw Error('Missing author: ' + level.id);
+      if (level.versionLabel && !(await page.locator('.orbit-about').innerText()).includes(level.versionLabel)) throw Error('Missing version: ' + level.id);
       await page.getByRole('button', { name: '取消', exact: true }).click();
     }
     if (await page.locator('.orbit-stage').getAttribute('data-visual-theme') !== level.theme) throw Error('Incorrect default: ' + level.id);

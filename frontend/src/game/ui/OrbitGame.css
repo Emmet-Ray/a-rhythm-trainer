@@ -65,17 +65,23 @@
 .design-system .orbit-catalog-toolbar .pagination button:not(:disabled) { color: var(--ds-ink); }
 .orbit-catalog-toolbar .pagination > span { inline-size: 6ch; text-align: center; }
 .orbit-song-tools { grid-column: 3; display: flex; gap: 12px; align-items: center; min-width: 0; margin-bottom: 4px; }
-.design-system .orbit-song-tools .orbit-model-filter {
+.design-system .orbit-song-tools .orbit-catalog-filter {
   flex: 0 0 184px; min-width: 0; min-height: 42px; gap: 8px; padding: 6px 12px;
   background: var(--ds-input); border-color: var(--ds-field-border); border-radius: 6px; font-size: 16px; font-weight: 400;
 }
-.orbit-model-filter > span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.orbit-model-filter svg { flex-shrink: 0; }
-.design-system .orbit-song-tools .orbit-model-filter:is(:hover, :focus-visible:not([data-pointer-focus]), [data-state="open"]) { border-color: var(--ds-primary); }
-.record-filter-menu.orbit-model-menu { min-width: max(224px, var(--radix-select-trigger-width)); font-size: 15px; }
-.orbit-model-menu .record-filter-option { position: relative; padding-left: 32px; min-height: 42px; }
-.orbit-model-check { position: absolute; left: 9px; display: flex; }
-.orbit-model-count { color: var(--ds-muted); font-size: 14px; font-variant-numeric: tabular-nums; }
+.orbit-catalog-filter > span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.orbit-catalog-filter svg { flex-shrink: 0; }
+.design-system .orbit-song-tools .orbit-catalog-filter:is(:hover, :focus-visible:not([data-pointer-focus]), [data-state="open"]) { border-color: var(--ds-primary); }
+.record-filter-menu.orbit-catalog-menu { min-width: max(224px, var(--radix-select-trigger-width)); font-size: 15px; }
+.orbit-catalog-menu .record-filter-option { position: relative; padding-left: 32px; min-height: 42px; }
+.orbit-catalog-check { position: absolute; left: 9px; display: flex; }
+.orbit-catalog-count { color: var(--ds-muted); font-size: 14px; font-variant-numeric: tabular-nums; }
+.record-filter-menu.orbit-author-menu { width: min(300px, 100vw - 24px); min-width: 0; max-height: var(--radix-popover-content-available-height); }
+.orbit-author-menu [cmdk-input] { width: 100%; font-size: 16px; }
+.orbit-author-menu [cmdk-list] { max-height: min(336px, var(--radix-popover-content-available-height) - 64px); overflow-y: auto; overscroll-behavior: contain; margin-top: 4px; }
+.orbit-author-menu [cmdk-empty] { padding: 16px; text-align: center; color: var(--ds-muted); }
+.orbit-author-menu .record-filter-option { gap: 12px; overflow-wrap: anywhere; }
+.orbit-author-menu [data-selected="true"] { background: var(--ds-hover); }
 .orbit-song-search { position: relative; width: 248px; min-width: 0; color: var(--ds-muted); }
 .orbit-song-search > svg { position: absolute; inset-inline-start: 11px; top: 50%; translate: 0 -50%; pointer-events: none; }
 .orbit-song-search input { width: 100%; padding-inline: 36px 42px; font: inherit; font-size: 16px; }
@@ -99,7 +105,14 @@
 .orbit-level-group--music .orbit-level-list > li { display: grid; }
 .orbit-level-group--music .orbit-level-link { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr; gap: 12px; padding: 8px; margin: -8px; border: 0; border-radius: 12px; align-content: start; }
 .orbit-level-group--music .orbit-level-description { container: song-info / inline-size; display: flex; flex-direction: column; align-self: stretch; }
-.orbit-level-group--music h3 { line-height: 1.4; margin-bottom: 6px; }
+.orbit-song-heading { display: flex; align-items: baseline; margin-bottom: 6px; }
+.orbit-song-heading h3 { flex: none; max-width: 100%; margin: 0; line-height: 1.4; }
+.orbit-level-description .orbit-level-artist { flex: 1; min-width: 0; container: artist / inline-size; font-size: 14px; font-weight: 400; line-height: 1.25; }
+.orbit-level-artist > [aria-hidden] { display: block; margin-inline-start: 10px; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
+/* Keep at least three characters' worth of space after the title gap. */
+@container artist (width < calc(10px + 3em)) {
+  .orbit-level-artist > [aria-hidden] { display: none; }
+}
 .orbit-level-art { aspect-ratio: 16 / 9; overflow: hidden; border-radius: 8px; background: var(--ds-hover); }
 .orbit-level-art img { width: 100%; height: 100%; object-fit: cover; display: block; transition: filter 140ms ease; }
 .orbit-level-link:is(:hover,:focus-visible) img { filter: brightness(1.08); }
@@ -109,6 +122,7 @@
   .orbit-level-description .orbit-level-meta { font-size: 12px; column-gap: 4px; }
 }
 @container song-info (max-width: 209px) {
+  .orbit-level-description .orbit-level-artist { font-size: 13px; }
   .orbit-level-meta > .orbit-level-model { flex-basis: 100%; }
   .orbit-level-model > [aria-hidden] { display: none; }
 }
@@ -135,22 +149,24 @@
 .orbit-level-group--rhythm .orbit-level-number { font-size: 13px; font-weight: 400; flex-shrink: 0; }
 .orbit-level-group--rhythm p { line-height: 1.6; text-wrap: balance; }
 @container game-catalog (max-width: 899px) { .orbit-level-group--rhythm .orbit-level-list { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-@container game-catalog (max-width: 799px) {
+@container game-catalog (max-width: 999px) {
   .orbit-catalog-toolbar { grid-template-columns: minmax(0, 1fr) auto; row-gap: 8px; }
   .orbit-song-tools { grid-column: 1 / -1; margin-bottom: 12px; gap: 8px; }
   .orbit-song-search { flex: 1; }
 }
 @container game-catalog (max-width: 559px) {
   .orbit-level-group--rhythm .orbit-level-list { grid-template-columns: minmax(0, 1fr); }
-  .design-system .orbit-song-tools .orbit-model-filter { flex-basis: min(174px, 51%); font-size: 14px; padding-inline: 9px; }
+}
+@container game-catalog (max-width: 609px) {
+  .orbit-song-tools { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .orbit-song-search { grid-column: 1 / -1; width: 100%; }
+  .design-system .orbit-song-tools .orbit-catalog-filter { font-size: 14px; padding-inline: 9px; }
 }
 @container game-catalog (max-width: 319px) {
   .orbit-catalog-toolbar { column-gap: 4px; }
   .orbit-levels .orbit-categories { gap: 10px; }
   .design-system .orbit-catalog-toolbar .pagination button { width: 36px; }
-  .orbit-song-tools { flex-direction: column; align-items: stretch; }
-  .design-system .orbit-song-tools .orbit-model-filter { flex-basis: auto; }
-  .orbit-song-search { width: 100%; }
+  .orbit-song-tools { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width:680px) {
   .orbit-level-group--music .orbit-level-list { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px 12px; }
@@ -264,6 +280,10 @@
 .orbit-settings-form .orbit-range-fields select { height: 48px; padding: 8px 12px; font: 16px system-ui, sans-serif; font-variant-numeric: tabular-nums; }
 .orbit-range-fields > span { color: var(--ds-muted); }
 .orbit-setting-row.orbit-about { align-items: start; }
+.orbit-about dl { margin: 0 0 12px; font: 15px/1.6 system-ui, sans-serif; }
+.orbit-about dl > div { display: grid; grid-template-columns: 3em minmax(0, 1fr); }
+.orbit-about dt { color: var(--ds-muted); }
+.orbit-about dd { margin: 0; }
 .orbit-about h4 { margin: 0 0 8px; font: 18px "Orbit Pixel", monospace; }
 .orbit-about p { margin: 0; font: 15px/1.7 system-ui, sans-serif; }
 .orbit-about p + p { margin-top: 8px; }

@@ -169,6 +169,7 @@ export function GameWorkspace({ level }: { level: GameLevel }) {
     {error && <p className="orbit-error" role="alert">{error}</p>}
     {settingsOpen && <GameSettingsDialog about={level.music ? {
       title: levelTitleWithVersion(level),
+      song: level.song,
       credit: level.music.credit ?? "原创音乐",
       description: level.description,
     } : undefined} sections={level.music?.sections} theme={theme} bpm={bpm} defaultBpm={defaultBpm} range={range} measureCount={fullTrack.range.endMeasure} onApply={applySettings} onClose={() => setSettingsOpen(false)} />}

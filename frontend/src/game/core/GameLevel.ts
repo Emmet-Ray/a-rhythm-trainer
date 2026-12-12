@@ -1,3 +1,4 @@
+import type { SongCredits } from "./SongCredits";
 import type { GameImageAsset } from "./GameAsset";
 import type { OrbitVisualTimeline } from "../rendering/OrbitBackdrop";
 import type { OrbitTheme } from "../rendering/OrbitTheme";
@@ -15,6 +16,7 @@ export type GameLevel = {
   title: string;
   versionLabel?: string;
   creatorModel?: string;
+  song?: SongCredits;
   description: string;
   speedChanges?: readonly OrbitSpeedChange[];
   twirlTiles: readonly number[];

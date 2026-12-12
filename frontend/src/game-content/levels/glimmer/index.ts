@@ -39,6 +39,7 @@ const route = {
 
 export const glimmer = {
   id: "glimmer", title: "微光", description: "从稳定四分逐步进入二平均与四平均，再回到基本拍",
+  song: { id: "glimmer", composers: [{ id: "claude-opus-5-5", name: "Claude Opus5.5" }] },
   creatorModel: "Claude Opus5.5",
   ...route,
   exercise, music, visualTheme: theme, images: [background],

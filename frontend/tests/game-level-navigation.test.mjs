@@ -30,7 +30,8 @@ test('关卡目录先展示音乐，再按原学习顺序展示专项；每关�
   assert.match(rhythm,/<h2[^>]*>基础节奏<\/h2>/);
   assert.deepEqual([...music.matchAll(/href="\/game\/([^"]+)"/g)].map(match=>match[1]),gameLevels.filter(level=>level.category !== "rhythm").map(level=>level.id));
   assert.deepEqual([...rhythm.matchAll(/href="\/game\/([^"]+)"/g)].map(match=>match[1]),gameLevels.filter(level=>level.category === "rhythm").map(level=>level.id));
-  assert.doesNotMatch(music,/orbit-level-credit/);
+  assert.match(music,/class="orbit-level-artist"/);
+  assert.doesNotMatch(rhythm,/orbit-level-artist/);
   assert.equal(new Set(gameLevels.map(level=>level.id)).size,gameLevels.length);
   assert.doesNotMatch(music,/orbit-level-number/);
   assert.equal((rhythm.match(/orbit-level-number/g)??[]).length,gameLevels.filter(level=>level.category === "rhythm").length);

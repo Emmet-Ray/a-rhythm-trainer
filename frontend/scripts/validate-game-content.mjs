@@ -1,3 +1,4 @@
+import { validateSongCredits } from './lib/song-credits.mjs';
 import { createServer } from 'vite';
 import { readdir } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
@@ -14,6 +15,8 @@ try {
   const { resolveBallPair, ballDecorations } = await server.ssrLoadModule('/src/game/rendering/PixelBallArt.ts');
   resolveBallPair(pixelAssets.ballTemplate, contrastBalls);
   const errors = await validateGameAssets({ repository, images: gameImages, banks: soundFontBanks, local });
+  const { songRoles } = await server.ssrLoadModule('/src/game/core/SongCredits.ts');
+  errors.push(...validateSongCredits(gameLevels, Object.keys(songRoles)));
   const ids = new Set(), imageUrls = new Set(gameImages.map(image => image.url));
   const themes = new Map(orbitThemes.map(theme => [theme.id, theme]));
   const checkImage = url => { if (!imageUrls.has(url)) errors.push(`Image reference has no declaration: ${url}`); };

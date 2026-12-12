@@ -46,7 +46,7 @@ description: 为 rhythm_trainer 从乐谱图片、PDF、MIDI 或已有谱面数�
 
 ## 路线与入口
 
-用 `GameLevel` 组织入口；本地关卡默认导出，内置关卡按内容文档注册。按[游戏内容制作](../../../frontend/src/game-content/README.md)填写纯曲名、版本说明和制作模型，沿用用户指定的模型名称。
+用 `GameLevel` 组织入口；本地关卡默认导出，内置关卡按内容文档注册。按[游戏内容制作](../../../frontend/src/game-content/README.md)填写纯曲名、原作署名、版本说明和制作模型，沿用用户指定的模型名称。先查已有作品与作者 ID，同曲新关复用署名。新增作品核对谱面与发行资料，记录艺人、词曲分工、别名和依据，注明版本推定。把编谱与游戏改编信息留在 `music.credit`。
 
 路线从真实击拍时间生成。读 [OrbitTrack.ts](../../../frontend/src/game/core/OrbitTrack.ts)，用 `twirlTilesAtBeats` 按拍位描述转向，通过 `speedChanges` 调整旋转速度。长休止导致间隔不合法时，先检查转速事件和已有建轨能力；不要加假击拍或缩短音符来绕过路线校验。能力不足时明确提出实现缺口及取舍。
 
