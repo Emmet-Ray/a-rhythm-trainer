@@ -6,6 +6,22 @@ import { pixelArtSpec, pixelMapTwirl, pixelSpeedGlyph, drawPixelGlyph, drawPixel
 
 
 type Point = { x: number; y: number };
+/** 闭区间端点沿用地图索引。按线段包围盒裁剪，保留两端都在画面外的穿屏路段。 */
+export function visibleRoadRuns(points: readonly Point[], width: number, height: number, margin: number) {
+  const runs: { first: number; last: number }[] = [];
+  let first = 0;
+  for (let index = 0; index < points.length - 1; index++) {
+    const start = points[index], end = points[index + 1];
+    if (Math.max(start.x, end.x) < -margin || Math.min(start.x, end.x) > width + margin
+      || Math.max(start.y, end.y) < -margin || Math.min(start.y, end.y) > height + margin) {
+      if (first < index) runs.push({ first, last: index });
+      first = index + 1;
+    }
+  }
+  if (first < points.length - 1) runs.push({ first, last: points.length - 1 });
+  return runs;
+}
+
 type Palette = { shadow: number; face: number; edge: number; mark: number };
 export type RoadMaterial = {
   palette: Palette; fringe?: number; joint: number; landing: number; signPlate: boolean;
@@ -155,7 +171,8 @@ export class OrbitRoad {
   private readonly track: OrbitTrack;
   private readonly twirls: Set<number>;
   private readonly speedTiles: Set<number>;
-  private readonly speedLabels: Phaser.GameObjects.Text[];
+  private readonly speedLabels = new Map<number, Phaser.GameObjects.Text>();
+  private readonly scene: Phaser.Scene;
   private colors!: ReturnType<typeof orbitMapStyle>["colors"];
   private pixel = false;
   private roadMaterial?: RoadMaterial;
@@ -166,26 +183,26 @@ export class OrbitRoad {
     this.track = track;
     this.twirls = new Set(track.map.twirlTiles);
     this.speedTiles = new Set(track.map.speedTiles.map(change => change.tile));
-    this.speedLabels = track.map.speedTiles.map(change => scene.add.text(0, 0,
-      change.halfTurnBeats === .5 ? "2×" : change.halfTurnBeats === 8 ? "⅛" : change.halfTurnBeats === 4 ? "¼" : change.halfTurnBeats === 2 ? "½" : "1×", { fontFamily: "sans-serif", fontStyle: "bold" }).setOrigin(.5));
+    this.scene = scene;
   }
   refreshTheme(theme: OrbitTheme) {
     this.colors = orbitMapStyle(theme).colors;
     this.pixel = theme.material === "pixel";
     this.roadMaterial = theme.material === "pixel" ? theme.roadMaterial : undefined;
   }
-  private road(points: Point[], first: number, last: number, width: number, color: number) {
+  private road(points: Point[], first: number, last: number, width: number, color: number, offsetY = 0) {
     const g = this.drawing, radius = width / 2;
     g.fillStyle(color);
     for (let i = first; i < last; i++) {
-      const a = points[i], b = points[i + 1], dx = b.x - a.x, dy = b.y - a.y;
+      const a = points[i], b = points[i + 1], startY = a.y + offsetY, endY = b.y + offsetY;
+      const dx = b.x - a.x, dy = endY - startY;
       const length = Math.hypot(dx, dy), nx = -dy / length * radius, ny = dx / length * radius;
-      g.fillTriangle(a.x + nx, a.y + ny, a.x - nx, a.y - ny, b.x + nx, b.y + ny);
-      g.fillTriangle(b.x + nx, b.y + ny, a.x - nx, a.y - ny, b.x - nx, b.y - ny);
+      g.fillTriangle(a.x + nx, startY + ny, a.x - nx, startY - ny, b.x + nx, endY + ny);
+      g.fillTriangle(b.x + nx, endY + ny, a.x - nx, startY - ny, b.x - nx, endY - ny);
       // 圆接头限制45°折线外扩；同色实心绘制不会在重叠处累积透明度。
-      g.fillCircle(a.x, a.y, radius);
+      g.fillCircle(a.x, startY, radius);
     }
-    g.fillCircle(points[last].x, points[last].y, radius);
+    g.fillCircle(points[last].x, points[last].y + offsetY, radius);
   }
 
   private spiral(point: Point, radius: number, color: number, strokeWidth: number, alpha = 1) {
@@ -256,17 +273,21 @@ export class OrbitRoad {
     const snap = (size: number) => Math.max(1, Math.round(size / grid)) * grid;
     this.pixelCell = frame.symbols.cell;
     this.twirl = frame.symbols.twirl;
+    // 预留路沿、阴影、偏移到落点上方的铭牌及网格取整余量。
+    const margin = spacing + 10 * Math.max(grid, this.pixelCell, snap(width / pixelArtSpec.symbolReferenceWidth * pixelArtSpec.speedCellScale));
+    const runs = visibleRoadRuns(points, width, height, margin);
+    const visible = (point: Point) => point.x >= -margin && point.x <= width + margin
+      && point.y >= -margin && point.y <= height + margin;
     if (this.pixel) {
       // 侧壁、亮边和面层按整格增减宽度，光栅化后每侧恰好一格。
-      const lower = points.map(p => ({ x: p.x, y: p.y + snap(roadWidth * .17) }));
-      const bevel = points.map(p => ({ x: p.x, y: p.y - grid }));
+      const shadowOffset = snap(roadWidth * .17);
       // 所有状态共用完整路面；透明度只作用于合成层，不改变材质和轮廓。
       const drawSegment = (first: number, end: number) => {
         if (end <= first) return;
-        this.road(lower, first, end, roadWidth + grid * 2, c.stage);
-        this.road(lower, first, end, roadWidth, c.seam);
+        this.road(points, first, end, roadWidth + grid * 2, c.stage, shadowOffset);
+        this.road(points, first, end, roadWidth, c.seam, shadowOffset);
         this.road(points, first, end, roadWidth + grid * 2, c.edge);
-        this.road(bevel, first, end, roadWidth, c.edge);
+        this.road(points, first, end, roadWidth, c.edge, -grid);
         this.road(points, first, end, roadWidth - grid * 2, c.road);
         if (this.roadMaterial) drawRoadSurface(g, this.roadMaterial, {
           points, first, last: end, width: roadWidth - grid * 2, grid, viewport: { width, height },
@@ -281,17 +302,23 @@ export class OrbitRoad {
           g.lineBetween(midX - nx, midY - ny, midX + nx, midY + ny);
         }
       };
-      drawSegment(0, current);
-      drawSegment(last, points.length - 1);
+      for (const run of runs) {
+        drawSegment(run.first, Math.min(current, run.last));
+        drawSegment(Math.max(last, run.first), run.last);
+      }
       compositePast(PIXEL_PAST_ROAD_ALPHA);
       g.clear();
-      drawSegment(current, last);
+      for (const run of runs) drawSegment(Math.max(current, run.first), Math.min(last, run.last));
     } else {
-      this.road(points, 0, points.length - 1, roadWidth, c.past);
-      this.road(points, current, last, roadWidth + .8, c.edge);
-      this.road(points, current, last, roadWidth - 1, c.road);
+      for (const run of runs) this.road(points, run.first, run.last, roadWidth, c.past);
+      for (const run of runs) {
+        const start = Math.max(current, run.first), end = Math.min(last, run.last);
+        if (start > end) continue;
+        this.road(points, start, end, roadWidth + .8, c.edge);
+        this.road(points, start, end, roadWidth - 1, c.road);
+      }
     }
-    if (!this.pixel) for (let i = 1; i < points.length; i++) {
+    if (!this.pixel) for (const run of runs) for (let i = run.first + 1; i <= run.last; i++) {
       const a = points[i - 1], b = points[i], dx = b.x - a.x, dy = b.y - a.y, length = Math.hypot(dx, dy);
       const nx = -dy / length * roadWidth * .47, ny = dx / length * roadWidth * .47;
       const active = i > current && i <= last;
@@ -301,7 +328,7 @@ export class OrbitRoad {
     }
     points.forEach((p, index) => {
       // 范围外保留路面作为上下文，已失效的功能印记不再占据画面。
-      if (this.pixel && (index < current || index > last)) return;
+      if (!visible(p) || (this.pixel && (index < current || index > last))) return;
       const active = index >= current && index <= last;
       const color = active ? c.mark : c.road;
       if (this.twirls.has(index)) {
@@ -325,15 +352,17 @@ export class OrbitRoad {
       } else { g.fillStyle(color, active ? 1 : .28); g.fillCircle(p.x, p.y, Math.max(.9, spacing * .017)); }
     });
     const fullEnd = points.length - 1;
-    this.finishPad(points[fullEnd], points[fullEnd - 1], spacing, true, last === fullEnd, landed && last === fullEnd);
-    if (last !== fullEnd) this.finishPad(points[last], points[last - 1], spacing, false, true, landed);
-    this.speedLabels.forEach((label, index) => {
-      const tile = this.track.map.speedTiles[index].tile, p = points[tile];
-      const active = tile >= current && tile <= last;
-      label.setVisible(!this.pixel && active);
-      if (!active) return;
+    if (visible(points[fullEnd])) this.finishPad(points[fullEnd], points[fullEnd - 1], spacing, true, last === fullEnd, landed && last === fullEnd);
+    if (last !== fullEnd && visible(points[last])) this.finishPad(points[last], points[last - 1], spacing, false, true, landed);
+    this.track.map.speedTiles.forEach(({ tile, halfTurnBeats }) => {
+      const p = points[tile];
+      const active = tile >= current && tile <= last && visible(p);
+      if (!active) {
+        this.speedLabels.get(tile)?.setVisible(false);
+        return;
+      }
       if (this.pixel) {
-        const rows = pixelSpeedGlyph(this.track.map.speedTiles[index].halfTurnBeats);
+        const rows = pixelSpeedGlyph(halfTurnBeats);
         const cell = snap(width / pixelArtSpec.symbolReferenceWidth * pixelArtSpec.speedCellScale);
         const w = (rows[0].length + 4) * cell, h = 9 * cell;
         const left = Math.round((p.x - w / 2) / grid) * grid;
@@ -344,9 +373,15 @@ export class OrbitRoad {
         g.fillRect(left, top + grid, w, h - grid * 2);
         g.fillStyle(c.stage); g.fillRect(left + grid, top + grid, w - grid * 2, h - grid * 2);
         drawPixelGlyph(g, rows, left + w / 2, top + h / 2, cell, c.mark);
+        return;
       }
-      label.setPosition(p.x, p.y - spacing * .46).setFontSize(Math.max(10, spacing * .18)).setColor(hex(c.mark))
-        .setAlpha(tile >= current && tile <= last ? 1 : .28);
+      let label = this.speedLabels.get(tile);
+      if (!label) {
+        const text = halfTurnBeats === .5 ? "2×" : halfTurnBeats === 8 ? "⅛" : halfTurnBeats === 4 ? "¼" : halfTurnBeats === 2 ? "½" : "1×";
+        label = this.scene.add.text(0, 0, text, { fontFamily: "sans-serif", fontStyle: "bold" }).setOrigin(.5);
+        this.speedLabels.set(tile, label);
+      }
+      label.setVisible(true).setPosition(p.x, p.y - spacing * .46).setFontSize(Math.max(10, spacing * .18)).setColor(hex(c.mark));
     });
   }
 }

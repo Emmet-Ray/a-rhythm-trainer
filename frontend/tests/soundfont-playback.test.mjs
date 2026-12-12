@@ -42,11 +42,14 @@ const { createOrbitTrack, selectOrbitRange } = await server.ssrLoadModule('/src/
 
 test('GS local entry plays remaining tied chord/backing without new targets; chord gain and disposal stay bounded', async t => {
   const originalFetch = globalThis.fetch;
-  globalThis.fetch = async () => ({ok:true, arrayBuffer:async()=>new ArrayBuffer(8)});
+  let reads = 0;
+  globalThis.fetch = async () => ({ok:true, arrayBuffer:async()=>{ reads++; return new ArrayBuffer(8); }});
   t.after(() => { globalThis.fetch = originalFetch; });
   const gain = () => ({gain:{value:1,setValueAtTime(){},linearRampToValueAtTime(){},cancelAndHoldAtTime(){}},connect(){},disconnect(){}});
+  const stops = [];
+  const boundary = {offset:{value:0}, connect(){}, disconnect(){}, start(){}, stop(at){stops.push(at);}};
   const context = {currentTime:0,audioWorklet:{addModule:async()=>{}},createGain:gain,
-    createConstantSource:()=>({offset:{value:0},connect(){},disconnect(){},start(){},stop(){}}),destination:{}};
+    createConstantSource:()=>boundary,destination:{}};
   const notes=[...[60,64,67,72].map((midi,i)=>({id:`a${i}`,beat:2,duration:5,midi,velocity:.4})),
     ...[62,65,69,74].map((midi,i)=>({id:`b${i}`,beat:7,duration:1,midi,velocity:.4}))];
   const score={title:'Tied chord',recommendedBpm:60,bars:[4,4,4],sections:[],soundFont:{file:'/test.sf2',gain:1},
@@ -65,12 +68,21 @@ test('GS local entry plays remaining tied chord/backing without new targets; cho
   assert.ok(ons.filter(e=>e.key!==48).every(e=>e.velocity===51),'four-note chord uses half single-note gain');
   assert.ok(offs.filter(e=>[60,64,67,72].includes(e.key)).every(e=>e.time===13));
   assert.equal(offs.find(e=>e.key===48).time,14,'carried backing clipped at range end');
-  player.stop();
+  const retired = player.stop();
   const count = synth.events.length;
   player.tap(0);
   assert.equal(synth.events.length,count,'stopped player cannot restart notes');
-  await new Promise(resolve=>setTimeout(resolve,80));
+  await retired;
   assert.equal(synth.destroyed,true);
+  assert.equal(boundary.onended, null, 'retired round must not keep its end callback');
+  assert.deepEqual(stops,[14,undefined],'stop retires the scheduled boundary early');
+  const retry = await prepareSoundFontMusic(context,score,track,60);
+  assert.notEqual(instances.at(-1), synth);
+  await retry.stop();
+  assert.equal(reads,1,'retries reuse bank bytes');
+  const other = await prepareSoundFontMusic({...context},score,track,60);
+  await other.stop();
+  assert.equal(reads,2,'the bank belongs to the audio context');
 });
 
 

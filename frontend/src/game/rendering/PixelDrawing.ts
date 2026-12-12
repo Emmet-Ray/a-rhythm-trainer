@@ -5,9 +5,11 @@ export function drawPixelGlyph(g: Phaser.GameObjects.Graphics, rows: readonly st
   const left = Math.round((x - rows[0].length * cell / 2) / cell) * cell;
   const top = Math.round((y - rows.length * cell / 2) / cell) * cell;
   g.fillStyle(color, alpha);
-  rows.forEach((row, j) => [...row].forEach((on, i) => {
-    if (on === "1") g.fillRect(left + i * cell, top + j * cell, cell, cell);
-  }));
+  for (let row = 0; row < rows.length; row++) {
+    for (let column = 0; column < rows[row].length; column++) {
+      if (rows[row][column] === "1") g.fillRect(left + column * cell, top + row * cell, cell, cell);
+    }
+  }
 }
 
 /** 圆周由方形光点组成；零号光点与目标对齐，保留读图所需的实际半径。 */
@@ -73,9 +75,14 @@ const digits: Record<string, readonly string[]> = {
   "×": ["000", "101", "010", "101", "000"],
   "/": ["001", "001", "010", "100", "100"],
 };
+const speedGlyphs = new Map<number, readonly string[]>();
 export function pixelSpeedGlyph(halfTurnBeats: .5 | 1 | 2 | 4 | 8): readonly string[] {
+  const cached = speedGlyphs.get(halfTurnBeats);
+  if (cached) return cached;
   const label = halfTurnBeats < 1 ? "2×" : halfTurnBeats === 1 ? "1×" : `1/${halfTurnBeats}`;
-  return Array.from({ length: 5 }, (_, row) => [...label].map(char => digits[char][row]).join("0"));
+  const rows = Array.from({ length: 5 }, (_, row) => [...label].map(char => digits[char][row]).join("0"));
+  speedGlyphs.set(halfTurnBeats, rows);
+  return rows;
 }
 
 /** Finer map spiral; HUD icons retain their compact seven-cell grid. */

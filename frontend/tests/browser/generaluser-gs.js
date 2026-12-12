@@ -98,7 +98,14 @@ async page => {
   await preview();
   await page.waitForFunction(() => document.querySelector('.orbit-stage')?.dataset.phase === 'playing');
   await page.getByRole('button', { name: '停止示范', exact: true }).click();
+  const stoppedContext = await page.evaluate(() => window.gsContexts.length - 1);
+  const bankRequests = () => requests.filter(url => url.endsWith('.sf2')).length;
+  const beforeRetry = bankRequests();
   await ready(); await preview();
+  await page.waitForFunction(() => document.querySelector('.orbit-stage')?.dataset.phase === 'count-in');
+  await page.waitForFunction(index => window.gsContexts[index].state === 'closed'
+    && window.gsContexts.at(-1).state === 'running', stoppedContext);
+  check(bankRequests() === beforeRetry, 'retry downloaded a second bank');
   await page.waitForFunction(() => document.querySelector('.orbit-stage')?.dataset.phase === 'completed', null, { timeout: 20000 });
   // Challenge hits issue immediate lead MIDI, while the backing remains pre-scheduled.
   await page.getByRole('button', { name: '开始游戏', exact: true }).click();

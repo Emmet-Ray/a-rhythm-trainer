@@ -10,7 +10,6 @@ import { createOrbitSession, type OrbitPlaybackSnapshot } from "../runtime/Orbit
 type Options = {
   track: OrbitTrack;
   theme: OrbitTheme;
-  themes: readonly OrbitTheme[];
   pixelAssets: GameVisualAssets;
   visualTimeline?: OrbitVisualTimeline;
   music?: MusicScore;
@@ -25,16 +24,13 @@ export function createOrbitGame(options: Options) {
   const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
   const session = createOrbitSession(options);
   let disposed = false;
-  let theme = options.theme;
-  let mapView: OrbitMapView | undefined;
 
   class OrbitScene extends Phaser.Scene {
     private map!: OrbitMapView;
-    preload() { OrbitMapView.preload(this, options.themes, options.visualTimeline); }
+    preload() { OrbitMapView.preload(this, options.theme, options.visualTimeline); }
     create() {
       this.map = new OrbitMapView(this, options.track, options.pixelAssets, options.visualTimeline);
-      mapView = this.map;
-      this.map.refreshTheme(theme);
+      this.map.refreshTheme(options.theme);
       resizeSurface();
       if (!disposed) options.onReady();
     }
@@ -66,12 +62,6 @@ export function createOrbitGame(options: Options) {
     start: session.start,
     tap: session.tap,
     stop: session.stop,
-    /** 原位更新材质，不重建路线、相机或音频状态。 */
-    setTheme(next: OrbitTheme) {
-      if (disposed) return;
-      theme = next;
-      mapView?.refreshTheme(theme);
-    },
     dispose() {
       if (disposed) return;
       disposed = true;

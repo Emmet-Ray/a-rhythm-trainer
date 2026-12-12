@@ -7,6 +7,7 @@ import { pixelArtSpec, pixelMapMetrics } from "./PixelDrawing";
 import { orbitPose, type OrbitTrack } from "../core/OrbitTrack";
 import type { OrbitTheme } from "./OrbitTheme";
 import type { OrbitFrame } from "../runtime/OrbitSession";
+import { ORBIT_LANDING_MS } from "../runtime/OrbitEnding";
 
 type Point = { x: number; y: number };
 type Frame = OrbitFrame & { motion: boolean };
@@ -22,11 +23,12 @@ export type MapFrame = Frame & {
  * Subsystems own their textures, style and drawing policy; the map owns grid compositing.
  */
 export class OrbitMapView {
-  static preload(scene: Phaser.Scene, themes: readonly OrbitTheme[], timeline?: OrbitVisualTimeline) {
-    OrbitBackdrop.preload(scene, themes, timeline);
+  static preload(scene: Phaser.Scene, theme: OrbitTheme, timeline?: OrbitVisualTimeline) {
+    OrbitBackdrop.preload(scene, theme, timeline);
   }
   private readonly scene: Phaser.Scene;
   private readonly track: OrbitTrack;
+  private readonly screenPoints: Point[];
   private readonly camera: ReturnType<typeof createOrbitMapCamera>;
   private readonly backdrop: OrbitBackdrop;
   private readonly road: OrbitRoad;
@@ -35,9 +37,11 @@ export class OrbitMapView {
   private readonly pastLayer: Phaser.GameObjects.RenderTexture;
   private readonly mapLayer: Phaser.GameObjects.RenderTexture;
   private pixel = false;
+  private resting?: { frame: Frame; width: number; height: number; grid: number };
   constructor(scene: Phaser.Scene, track: OrbitTrack, assets: GameVisualAssets, timeline?: OrbitVisualTimeline) {
     this.scene = scene;
     this.track = track;
+    this.screenPoints = track.map.points.map(() => ({ x: 0, y: 0 }));
     this.camera = createOrbitMapCamera(track);
     this.backdrop = new OrbitBackdrop(scene, timeline);
     this.drawing = scene.add.graphics();
@@ -49,6 +53,7 @@ export class OrbitMapView {
     this.balls = new OrbitBalls(scene, this.drawing, track, assets.ballTemplate);
   }
   refreshTheme(theme: OrbitTheme) {
+    this.resting = undefined;
     this.pixel = theme.material === "pixel";
     this.backdrop.refreshTheme(theme);
     this.road.refreshTheme(theme);
@@ -77,6 +82,15 @@ export class OrbitMapView {
     const reference = pixelArtSpec.background;
     const referenceGrid = Math.max(width / reference.width, height / reference.height);
     const grid = Math.max(1, Math.round(Math.min(sourceGrid, referenceGrid)));
+    // 背景和音频时钟照常更新。末拍、失败及命中特效消退后才复用前景纹理。
+    const phase = frame.snapshot.phase;
+    const settled = phase === "ready" || ((phase === "failed" || phase === "completed")
+      && frame.visualTimeMs - Math.max(frame.terminalAt, frame.hit.at) >= ORBIT_LANDING_MS);
+    const previous = this.resting;
+    if (settled && previous && previous.width === width && previous.height === height && previous.grid === grid
+      && previous.frame.snapshot === frame.snapshot && previous.frame.motion === frame.motion
+      && previous.frame.timeMs === frame.timeMs && previous.frame.beatMs === frame.beatMs) return;
+    this.resting = settled ? { frame, width, height, grid } : undefined;
     const camera = this.camera(frame.timeMs, frame.beatMs, width, height), spacing = camera.spacing;
     // Keep the track origin on a texel center. Pan both road layers by the same
     // remainder so edges, shadows and glyphs never resample independently.
@@ -84,11 +98,17 @@ export class OrbitMapView {
     const x = origin(camera.x), y = origin(camera.y);
     const gridX = camera.x - x, gridY = camera.y - y;
     const point = (p: Point) => ({ x: x + p.x * spacing, y: y + p.y * spacing });
+    // 只复用屏幕坐标，避免对选段共享的原始地图做累积平移或取整。
+    for (let index = 0; index < this.screenPoints.length; index++) {
+      const source = this.track.map.points[index], projectedPoint = this.screenPoints[index];
+      projectedPoint.x = x + source.x * spacing;
+      projectedPoint.y = y + source.y * spacing;
+    }
     const pose = orbitPose(frame.timeMs, frame.beatMs, this.track, frame.snapshot.hits);
     const projected: MapFrame = {
       ...frame, width, height, grid, gridX, gridY, spacing, point, pose,
       symbols: pixelMapMetrics(width, grid),
-      points: this.track.map.points.map(point),
+      points: this.screenPoints,
       current: this.track.anchorOffset + pose.anchor,
       last: this.track.anchorOffset + this.track.targets.length,
       failed: frame.snapshot.phase === "failing" || frame.snapshot.phase === "failed",

@@ -81,9 +81,9 @@ class OrbitVisualBackdrop {
  * All textures and objects belong to the scene and are released with it.
  */
 export class OrbitBackdrop {
-  static preload(scene: Phaser.Scene, themes: readonly OrbitTheme[], timeline?: OrbitVisualTimeline) {
+  static preload(scene: Phaser.Scene, theme: OrbitTheme, timeline?: OrbitVisualTimeline) {
     const images = new Set(timeline?.scenes.map(scene => scene.image));
-    for (const theme of themes) if (theme.material === "pixel") images.add(theme.pixelEnvironment.image);
+    if (theme.material === "pixel") images.add(theme.pixelEnvironment.image);
     for (const image of images) scene.load.image(image, image);
   }
   private readonly backdropTexture: Phaser.Textures.CanvasTexture;

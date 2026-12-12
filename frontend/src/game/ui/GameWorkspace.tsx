@@ -1,6 +1,6 @@
 import { useContext, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { orbitThemeStyle } from "../rendering/OrbitTheme";
-import { DEFAULT_ORBIT_THEME, getOrbitTheme, orbitThemes, pixelAssets } from "../catalog";
+import { DEFAULT_ORBIT_THEME, getOrbitTheme, pixelAssets } from "../catalog";
 import { GameIcon } from "./GameIcon";
 import { Link } from "react-router";
 import { createLevelTrack, levelTitleWithVersion, type GameLevel } from "../core/GameLevel";
@@ -60,15 +60,13 @@ export function GameWorkspace({ level }: { level: GameLevel }) {
     setError(null);
   }
 
-  const initialTheme = useEffectEvent(() => theme);
   useEffect(() => {
     let cancelled = false;
     void import("../rendering/OrbitGame").then(({ createOrbitGame }) => {
       if (cancelled || !canvasHost.current) return;
       game.current = createOrbitGame({
         parent: canvasHost.current,
-        theme: initialTheme(),
-        themes: orbitThemes,
+        theme,
         pixelAssets,
         track,
         music: level.music,
@@ -83,7 +81,7 @@ export function GameWorkspace({ level }: { level: GameLevel }) {
       game.current?.dispose();
       game.current = null;
     };
-  }, [playback, track, level.music, level.visualTimeline]);
+  }, [playback, track, theme, level.music, level.visualTimeline]);
 
   // 游戏进行时焦点可能回到正文（例如路由焦点恢复）。
   // 按键属于当前游戏页面，不要求 activeElement 必须恰好是舞台本身。

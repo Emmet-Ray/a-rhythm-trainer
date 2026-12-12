@@ -40,9 +40,10 @@ export function createOrbitSession(options: Options) {
   let clock: PracticeClock | null = null;
   let round: OrbitRound | OrbitPreview | null = null;
   let mode: OrbitMode = "challenge";
-  let feedback: { tap: (index: number) => void; finish: (done: () => void) => void; stop: () => void } | null = null;
+  let feedback: { tap: (index: number) => void; finish: (done: () => void) => void; stop: () => void | Promise<void> } | null = null;
   let audioFinishRequested = false;
   let audioFinished = false;
+  let fading: Promise<void> | undefined;
   let ending: OrbitEnding | null = null;
   let hitFlash = { index: 0, at: -Infinity };
   let release: (() => void) | null = null;
@@ -57,7 +58,10 @@ export function createOrbitSession(options: Options) {
   }
   function stopAudio() {
     sources.splice(0).forEach(source => source.stop());
-    feedback?.stop(); feedback = null;
+    if (feedback) {
+      fading = feedback.stop() || undefined;
+      feedback = null;
+    }
     release?.(); release = null;
   }
   function synchronize(time: number) {
@@ -66,7 +70,11 @@ export function createOrbitSession(options: Options) {
     if (round.snapshot.phase === "completed" && !audioFinishRequested) {
       audioFinishRequested = true;
       const version = generation;
-      const finished = () => { if (!disposed && generation === version) audioFinished = true; };
+      const finished = () => {
+        if (disposed || generation !== version) return;
+        audioFinished = true;
+        feedback = null;
+      };
       if (feedback) feedback.finish(finished); else finished();
     }
     const landedAt = mode === "preview" ? (options.track.targets.at(-1) ?? 0) * round.beatMs : round.stoppedAtMs ?? time;
@@ -79,6 +87,14 @@ export function createOrbitSession(options: Options) {
     loading?.abort(); loading = null;
     clearInterval(progressTimer); progressTimer = undefined;
     stopAudio();
+    // Worklet 占用可能延续到上下文关闭。旧轮淡出期间，新轮仍能在用户手势内启动。
+    if (options.music && context) {
+      const previous = context;
+      context = null;
+      if (fading) void fading.then(() => previous.close());
+      else if (previous.state !== "closed") void previous.close();
+    }
+    fading = undefined;
     clock = null;
     round = null;
     mode = "challenge";
@@ -130,7 +146,7 @@ export function createOrbitSession(options: Options) {
         await context.resume();
         if (disposed || generation !== version) return;
         const [, preparedMusic] = await Promise.all([prepareMetronomeSound(context, sounds.metronome),
-          options.music ? prepareGameMusic(context, options.music, options.track, bpm, controller.signal) : prepareTapSound(context, sounds.practice)]);
+          options.music ? prepareGameMusic(context, options.music, options.track, bpm, controller.signal, options) : prepareTapSound(context, sounds.practice)]);
         if (disposed || generation !== version) { preparedMusic?.stop(); return; }
         loading = null;
         round = mode === "preview" ? new OrbitPreview(bpm, options.track) : new OrbitRound(bpm, windows, options.track);
@@ -175,6 +191,7 @@ export function createOrbitSession(options: Options) {
       stop();
       disposed = true;
       if (context && context.state !== "closed") void context.close();
+      context = null;
     },
   };
 }

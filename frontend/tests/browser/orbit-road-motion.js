@@ -6,8 +6,34 @@ async page => {
     return route.fulfill({json:path.includes('sessions')?[]:path.includes('model-connections')?{provider:'deepseek',deepseek:{configured:true,models:['deepseek-chat']},chatgpt:{configured:false,models:[]}}:{status:'ready',message:''}});
   });
   await page.setViewportSize({ width: 1676, height: 900 });
+  await page.addInitScript(() => performance.setResourceTimingBufferSize(2000));
   await page.goto(origin + '/game/quarter');
   await page.waitForFunction(() => document.querySelector('.orbit-start')?.disabled === false);
+  await page.evaluate(async () => {
+    const module = performance.getEntriesByType('resource').find(r => new URL(r.name).pathname.endsWith('/OrbitRoad.ts'));
+    const { OrbitRoad } = await import(module.name);
+    const original = OrbitRoad.prototype.draw;
+    window.roadDraws = 0;
+    OrbitRoad.prototype.draw = function(...args) {
+      window.roadDraws++;
+      return original.apply(this, args);
+    };
+    window.restoreRoad = () => { OrbitRoad.prototype.draw = original; };
+  });
+  try {
+    await page.setViewportSize({ width: 1380, height: 800 });
+    await page.waitForFunction(() => window.roadDraws > 0);
+    await page.evaluate(async () => {
+      const frame = () => new Promise(resolve => requestAnimationFrame(resolve));
+      await frame(); await frame();
+      const draws = window.roadDraws;
+      for (let index = 0; index < 8; index++) await frame();
+      if (window.roadDraws !== draws) throw Error('静止画面仍在重复生成道路');
+    });
+  } finally {
+    await page.evaluate(() => window.restoreRoad());
+  }
+  await page.setViewportSize({ width: 1676, height: 900 });
   const spacing = await page.evaluate(async () => {
     // Reuse the mounted module, including the Vite hot-update query string.
     const module = performance.getEntriesByType('resource').find(r => new URL(r.name).pathname.endsWith('/OrbitMapView.ts'));

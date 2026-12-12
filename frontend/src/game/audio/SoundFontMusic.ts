@@ -6,18 +6,19 @@ import { compileMultipartScore, type PerformanceNote, type MusicPart } from "../
 import type { OrbitTrack } from "../core/OrbitTrack";
 
 const modules = new WeakMap<AudioContext, Promise<void>>();
-let bankCache: { url: string; pending: Promise<ArrayBuffer> } | undefined;
+// The session outlives individual audio contexts. Standalone players share only within a context.
+const banks = new WeakMap<object, { url: string; bytes: ArrayBuffer }>();
 
-function loadBank(file: string) {
+async function loadBank(owner: object, file: string, signal?: AbortSignal) {
   const url = `${import.meta.env.BASE_URL}${file.replace(/^\//, "")}`;
-  if (bankCache?.url === url) return bankCache.pending;
-  const pending = fetch(url).then(response => {
-    if (!response.ok) throw new Error(`音色库读取失败：${response.status}`);
-    return response.arrayBuffer();
-  });
-  bankCache = { url, pending };
-  void pending.catch(() => { if (bankCache?.pending === pending) bankCache = undefined; });
-  return pending;
+  const cached = banks.get(owner);
+  if (cached?.url === url) return cached.bytes;
+  const response = await fetch(url, { signal });
+  if (!response.ok) throw new Error(`音色库读取失败：${response.status}`);
+  const bytes = await response.arrayBuffer();
+  signal?.throwIfAborted();
+  banks.set(owner, { url, bytes });
+  return bytes;
 }
 
 /** One worklet per round, immutable bank bytes across rounds. Destroying the worklet
@@ -25,7 +26,7 @@ function loadBank(file: string) {
  * The worklet URL is emitted by Vite from the installed package, keeping versions in sync.
  */
 export async function prepareSoundFontMusic(context: AudioContext, score: MusicScore, track: OrbitTrack,
-  bpm: number, signal?: AbortSignal) {
+  bpm: number, signal?: AbortSignal, bankOwner: object = context) {
   const performance = compileMultipartScore(score);
   const config = performance.soundFont;
   const beat = 60 / bpm, startBeat = performance.measureStarts[track.range.startMeasure];
@@ -39,8 +40,9 @@ export async function prepareSoundFontMusic(context: AudioContext, score: MusicS
   type Pool = { part: MusicPart; lanes: Lane[]; manual: boolean };
   const pools: Pool[] = [];
   const counters = [0, 1];
+  const manualNotes = hits.flatMap(hit => hit.notes);
   for (const part of performance.parts) for (const manual of [false, true]) {
-    const notes = manual ? hits.flatMap(h => h.notes).filter(n => n.part === part) : automatic.filter(n => n.part === part);
+    const notes = (manual ? manualNotes : automatic).filter(note => note.part === part);
     if (!notes.length) continue;
     // Reserve enough lanes for score overlap plus early/late hit timing. Each lane
     // holds one gate, so an old note-off can never end a newer repeated pitch.
@@ -62,7 +64,8 @@ export async function prepareSoundFontMusic(context: AudioContext, score: MusicS
     modules.set(context, module);
     void module.catch(() => { if (modules.get(context) === module) modules.delete(context); });
   }
-  const [bytes] = await Promise.all([loadBank(config.file), module]).catch(error => {
+  const [bytes] = await Promise.all([loadBank(bankOwner, config.file, signal), module]).catch(error => {
+    signal?.throwIfAborted();
     throw new Error("GS 音色加载失败，请检查网络后重试。", { cause: error });
   });
   signal?.throwIfAborted();
@@ -73,7 +76,6 @@ export async function prepareSoundFontMusic(context: AudioContext, score: MusicS
   let destroyed = false, stopped = false, boundaryEnded = false;
   let boundary: ConstantSourceNode | undefined;
   let poll: ReturnType<typeof setInterval> | undefined;
-  let cleanup: ReturnType<typeof setTimeout> | undefined;
   let done: (() => void) | undefined;
   let lastOff = 0;
   let rejectInitialization: ((reason: Error) => void) | undefined;
@@ -83,9 +85,16 @@ export async function prepareSoundFontMusic(context: AudioContext, score: MusicS
   function destroy() {
     if (destroyed) return;
     destroyed = true;
-    clearInterval(poll); clearTimeout(cleanup);
+    clearInterval(poll);
     signal?.removeEventListener("abort", abort);
-    boundary?.disconnect(); backingOutput.disconnect(); output.disconnect();
+    if (boundary) {
+      // 断开连接不会撤销曲末的 onended，提前退出要让旧轮次立即失去引用。
+      boundary.onended = null;
+      if (!boundaryEnded) boundary.stop();
+      boundary.disconnect();
+      boundary = undefined;
+    }
+    backingOutput.disconnect(); output.disconnect();
     synth.destroy();
   }
   signal?.addEventListener("abort", abort, { once: true });
@@ -172,9 +181,11 @@ export async function prepareSoundFontMusic(context: AudioContext, score: MusicS
       }
       backingOutput.gain.setValueAtTime(1, Math.max(at, end - .15));
       backingOutput.gain.linearRampToValueAtTime(0, end);
-      boundary = context.createConstantSource(); boundary.offset.value = 0; boundary.connect(output);
-      boundary.onended = () => { boundaryEnded = true; finishIfSilent(); };
-      boundary.start(at); boundary.stop(end);
+      const marker = context.createConstantSource(); marker.offset.value = 0; marker.connect(output);
+      marker.onended = () => { boundaryEnded = true; finishIfSilent(); };
+      marker.start(at);
+      boundary = marker;
+      marker.stop(end);
       if (melody === "automatic") track.targets.forEach((target, index) => playLead(index, clock.audioTimeAt(target * beat * 1000)));
       poll = setInterval(finishIfSilent, 50);
     },
@@ -187,7 +198,9 @@ export async function prepareSoundFontMusic(context: AudioContext, score: MusicS
       output.gain.cancelAndHoldAtTime(context.currentTime);
       output.gain.linearRampToValueAtTime(0, context.currentTime + .04);
       // Silence is audio scheduled; timeout only disposes the now inaudible processor.
-      cleanup = setTimeout(destroy, 60);
+      return new Promise<void>(resolve => {
+        setTimeout(() => { destroy(); resolve(); }, 60);
+      });
     },
   };
 }

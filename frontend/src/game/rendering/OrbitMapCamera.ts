@@ -1,7 +1,7 @@
 import type { OrbitTrack } from "../core/OrbitTrack";
 
 /** 默认两拍预读，整轮保持同一比例；取景只由音乐位置决定，不依赖帧率或命中偏差。
- * 计算的是运动段，绘图仍使用完整地图；预留完整圆周和晚按越过目标的空间。
+ * 取景依据选段，绘图从完整地图裁剪可见路段；预留完整圆周和晚按越过目标的空间。
  */
 export function createOrbitMapCamera(track: OrbitTrack) {
   const firstBeat = (track.targets[0] ?? 0) - track.leadInBeats;
