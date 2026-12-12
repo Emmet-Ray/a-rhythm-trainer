@@ -15,8 +15,19 @@ export const colorModes = [
 export type ColorMode = typeof colorModes[number]["id"];
 export const DEFAULT_COLOR_MODE: ColorMode = "system";
 
-type Appearance = Readonly<{ theme: Theme; colorMode: ColorMode; storageAvailable: boolean }>;
-let current: Appearance = { theme: DEFAULT_THEME, colorMode: DEFAULT_COLOR_MODE, storageAvailable: true };
+const BALL_MODE_KEY = "rhythm-trainer.ball-mode";
+export const ballModes = [
+  { id: "level", label: "跟随关卡" },
+  { id: "classic", label: "经典" },
+  { id: "contrast", label: "高对比度" },
+] as const;
+export type BallMode = typeof ballModes[number]["id"];
+function parseBallMode(value: unknown): BallMode {
+  return ballModes.find(mode => mode.id === value)?.id ?? "level";
+}
+
+type Appearance = Readonly<{ theme: Theme; colorMode: ColorMode; ballMode: BallMode; storageAvailable: boolean }>;
+let current: Appearance = { theme: DEFAULT_THEME, colorMode: DEFAULT_COLOR_MODE, ballMode: "level", storageAvailable: true };
 let systemPreference: MediaQueryList | undefined;
 
 function parseTheme(value: unknown): Theme {
@@ -30,8 +41,8 @@ function applyColorMode() {
   }
 }
 
-function apply(theme: Theme, colorMode: ColorMode, storageAvailable: boolean): Appearance {
-  current = { theme, colorMode, storageAvailable };
+function apply(theme: Theme, colorMode: ColorMode, storageAvailable: boolean, ballMode = current.ballMode): Appearance {
+  current = { theme, colorMode, ballMode, storageAvailable };
   if (typeof document !== "undefined") document.documentElement.dataset.theme = theme;
   applyColorMode();
   return current;
@@ -47,9 +58,9 @@ export function initializeAppearance(): Appearance {
     const theme = parseTheme(globalThis.localStorage.getItem(STORAGE_KEY));
     const storedMode = globalThis.localStorage.getItem(MODE_STORAGE_KEY);
     const mode = colorModes.find(mode => mode.id === storedMode)?.id ?? DEFAULT_COLOR_MODE;
-    return apply(theme, mode, true);
+    return apply(theme, mode, true, parseBallMode(globalThis.localStorage.getItem(BALL_MODE_KEY)));
   } catch {
-    return apply(DEFAULT_THEME, DEFAULT_COLOR_MODE, false);
+    return apply(DEFAULT_THEME, DEFAULT_COLOR_MODE, false, "level");
   }
 }
 
@@ -58,7 +69,7 @@ export function getAppearance(): Appearance {
   return current;
 }
 
-/** 立即应用并尽力保存。恢复默认也走此入口，只覆盖配色偏好，不清空存储。 */
+/** 立即应用并尽力保存。只修改配色偏好。 */
 export function selectTheme(theme: Theme): Appearance {
   const next = parseTheme(theme);
   try {
@@ -80,13 +91,25 @@ export function selectColorMode(mode: ColorMode): Appearance {
   }
 }
 
+export function selectBallMode(mode: BallMode): Appearance {
+  const next = parseBallMode(mode);
+  try {
+    globalThis.localStorage.setItem(BALL_MODE_KEY, next);
+    current = { ...current, ballMode: next, storageAvailable: true };
+  } catch {
+    current = { ...current, ballMode: next, storageAvailable: false };
+  }
+  return current;
+}
+
 export function resetAppearance(): Appearance {
   try {
     globalThis.localStorage.setItem(STORAGE_KEY, DEFAULT_THEME);
     globalThis.localStorage.setItem(MODE_STORAGE_KEY, DEFAULT_COLOR_MODE);
-    return apply(DEFAULT_THEME, DEFAULT_COLOR_MODE, true);
+    globalThis.localStorage.setItem(BALL_MODE_KEY, "level");
+    return apply(DEFAULT_THEME, DEFAULT_COLOR_MODE, true, "level");
   } catch {
-    return apply(DEFAULT_THEME, DEFAULT_COLOR_MODE, false);
+    return apply(DEFAULT_THEME, DEFAULT_COLOR_MODE, false, "level");
   }
 }
 

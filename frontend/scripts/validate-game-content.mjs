@@ -8,16 +8,21 @@ const repository = fileURLToPath(new URL('../../', import.meta.url));
 const local = process.argv.includes('--local');
 const server = await createServer({ configFile: false, resolve: { alias: localGameContentAliases(local) }, server: { middlewareMode: true, watch: null, ws: false }, optimizeDeps: { noDiscovery: true, include: [] } });
 try {
-  const { gameLevels, orbitThemes, gameImages } = await server.ssrLoadModule('/src/game/catalog.ts');
-  const { soundFontBanks } = await server.ssrLoadModule('/src/game/catalog.ts');
+  const { gameLevels, orbitThemes, gameImages, soundFontBanks, pixelAssets, contrastBalls } = await server.ssrLoadModule('/src/game/catalog.ts');
   const { createLevelTrack } = await server.ssrLoadModule('/src/game/core/GameLevel.ts');
   const { compileMultipartScore } = await server.ssrLoadModule('/src/game/core/MultipartScore.ts');
+  const { resolveBallPair, ballDecorations } = await server.ssrLoadModule('/src/game/rendering/PixelBallArt.ts');
+  resolveBallPair(pixelAssets.ballTemplate, contrastBalls);
   const errors = await validateGameAssets({ repository, images: gameImages, banks: soundFontBanks, local });
   const ids = new Set(), imageUrls = new Set(gameImages.map(image => image.url));
   const themes = new Map(orbitThemes.map(theme => [theme.id, theme]));
   const checkImage = url => { if (!imageUrls.has(url)) errors.push(`Image reference has no declaration: ${url}`); };
   for (const theme of orbitThemes) if (theme.material === 'pixel') {
     checkImage(theme.pixelEnvironment.image);
+    try {
+      resolveBallPair(pixelAssets.ballTemplate, theme.ballAppearance);
+      if (theme.ballDecoration !== undefined && !ballDecorations.includes(theme.ballDecoration)) throw Error('unknown ballDecoration');
+    } catch (error) { errors.push(`${theme.id}: ${error.message}`); }
     for (const key of ['pastRoadAlpha', 'ballFeedback', 'roadPalette', 'colors', 'text', 'muted', 'success', 'buttonBase', 'environment']) {
       if (key in theme) errors.push(`Pixel theme ${theme.id} overrides retired/shared field: ${key}`);
     }

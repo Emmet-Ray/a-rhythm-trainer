@@ -92,6 +92,7 @@ npm run preview
 | 操作／设置布局、听写小节导航与参考答案 | `practice-layout.js` |
 | 编辑保存与生成题目 | `editor-feedback.js`、`edit-generated-exercise.js`、`random-settings.js`、`time-signatures.js` |
 | 图片、流与发送确认 | `assistant-images.js`、`assistant-stream.js`、`assistant-confirmation.js` |
+| 双球外观切换、刷新恢复与经典回退 | `orbit-balls.js` |
 | 游戏内容加载、关卡固定主题与背景时间线 | `game-content.js`、`rhythm-posters.js` |
 | 静止道路复用、窗口缩放及像素道路随镜头平移时的稳定性 | `orbit-road-motion.js` |
 | 游戏内存与帧率对照 | 独立 Chromium 打开待测的 `/game/<id>`，运行 `orbit-memory.js`。记录示范前三秒的帧率及连续重试 12 次时的渲染进程私有内存和 JS 堆。使用相同曲目、视口和构建模式比较，测量期间不强制回收。 |

@@ -41,7 +41,11 @@ import backgroundUrl from "./assets/background.png?url";
 
 ## 公共素材
 
-像素双球由 `shared/ballTemplate.ts` 统一定义造型与青绿／暖金身份色，无需导出图片。像素主题仅可通过 `ballAppearance.outline` 覆盖轮廓色；所有像素关卡共用轨道提示、拖尾与命中反馈；`ballDecoration` 可选湿路闪光（`wet-glint`）或双球合奏（`duet`）。合奏在准确命中时增加粒子，密集段保留短暂双色弧线，长间隔前点亮光圈，完整终点的双球光晕随尾音消退。装饰不改变判定与落点规则。哑光主题使用自己的绘法。显示与缓存实现归 `game/rendering/OrbitBalls.ts`。
+像素双球共用 [经典模板](shared/ballTemplate.ts) 的 14×14 轮廓。在 `visualTheme.ballAppearance` 下按需配置 `primary` 和 `warm`，它们代表两颗球的固定身份，都会轮流成为圆心。省略时保留经典宝石。单球可独立指定 `outline`（优先于双球共用的 `ballAppearance.outline`）、`guide`（引导弧亮点，默认取定制球的亮面）、`palette` 和 `pattern`。颜色为 24 位 RGB 整数。
+
+- 调色板使用 `S` 阴影、`B` 主体、`L` 亮面、`H` 高光、`C` 反光。只改色时保留原切面，两颗球的主体色需有明显差别。高光也用于短暂落点提示。
+- 图案只写轮廓以内的像素，从上到下 12 行，长度依次为 4、8、10、10、12、12、12、12、10、10、8、4，只用上述五个字母。参考经典模板同文件中的高对比度黄环。独立图案可放在本关 `art/balls.ts`，无需导出 PNG。[PixelBallArt](../game/rendering/PixelBallArt.ts) 负责套用遮罩、校验和缓存。
+- `visualTheme.ballDecoration` 可选水波（`ripple`）、星屑（`stardust`）、信号（`signal`）、电平（`pulse`）、湿路闪光（`wet-glint`）或双球合奏（`duet`）。合奏在准确命中时增加粒子，密集段保留短暂双色弧线，长间隔前点亮光圈，完整终点的双球光晕随尾音消退。装饰和拖尾由 [OrbitBalls](../game/rendering/OrbitBalls.ts) 按当前帧计算，遵循减少动态效果设置。哑光主题使用自己的绘法。
 
 `shared/art/practice-room.px.js` 提供基础节奏关卡共用的像素排练室，高窗与木地板框出中央安静墙面，节拍器位于手机安全取景区。背景资源统一在 `shared/assets.ts` 声明，道路和取景由 `shared/themes.ts` 维护；保留默认主题 ID 以兼容已有引用。曲目使用各自专属场景。
 

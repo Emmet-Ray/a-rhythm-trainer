@@ -1,4 +1,4 @@
-import type { BallAppearance } from "./OrbitBalls";
+import type { BallAppearance, BallDecoration } from "./PixelBallArt";
 import type { RoadMaterial } from "./OrbitRoad";
 import type { BackdropImage } from "./OrbitBackdrop";
 import type { RhythmPoster } from "./RhythmPosters";
@@ -13,7 +13,7 @@ type MatteTheme = {
 /** 像素关卡只拥有场景美术；界面语义色、道路淡化和命中规则由渲染器拥有。 */
 export type OrbitTheme = ThemeIdentity & (MatteTheme | {
   material: "pixel"; stage: number; roadMaterial: RoadMaterial;
-  ballAppearance?: BallAppearance; ballDecoration?: "wet-glint" | "duet";
+  ballAppearance?: BallAppearance; ballDecoration?: BallDecoration;
   pixelEnvironment: BackdropImage & { dimOpacity: number; posters?: readonly RhythmPoster[] };
 });
 const pixelUi = {

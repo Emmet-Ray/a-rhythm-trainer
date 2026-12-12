@@ -7,6 +7,7 @@ const server = await createServer({ configFile: false, server: { middlewareMode:
 const { visualSceneAt, OrbitBackdrop } = await server.ssrLoadModule('/src/game/rendering/OrbitBackdrop.ts');
 const { visibleRoadRuns, OrbitRoad } = await server.ssrLoadModule('/src/game/rendering/OrbitRoad.ts');
 const { sharedThemes, DEFAULT_ORBIT_THEME } = await server.ssrLoadModule('/src/game-content/shared/themes.ts');
+const { resolveBallPair } = await server.ssrLoadModule('/src/game/rendering/PixelBallArt.ts');
 const { GemBallEffects } = await server.ssrLoadModule('/src/game/rendering/OrbitBalls.ts');
 const { ballTemplate } = await server.ssrLoadModule('/src/game-content/shared/ballTemplate.ts');
 await server.close();
@@ -61,7 +62,7 @@ test('选段的背景装饰按原谱小节定位，收尾停在范围边界，�
 });
 
 test('双球装饰只在精准命中飞出粒子，尾音光晕遵循完整地图终点和原球色', () => {
-  const effects = new GemBallEffects(ballTemplate);
+  const effects = new GemBallEffects(resolveBallPair(ballTemplate));
   const points = [0, 1, 2, 3].map(x => ({ x: x * 50, y: 0 }));
   function render(changes = {}) {
     const circles = new Map(), pixels = [];

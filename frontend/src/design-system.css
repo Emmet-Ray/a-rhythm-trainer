@@ -106,7 +106,7 @@
   --ds-input: #22312b;
   --ds-disabled: #283a32;
 }
-.settings-options.appearance-modes { margin-bottom: 24px; }
+.settings-options + .settings-options { margin-top: 24px; }
 .loading-placeholder { min-height: 240px; padding-block: 24px; color: var(--ds-muted); }
 .loading-placeholder .async-status { margin: 0 0 20px; }
 .async-status { min-height: 24px; color: var(--ds-muted); font-size: var(--ds-text-sm); line-height: 24px; }

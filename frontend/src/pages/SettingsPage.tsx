@@ -13,6 +13,8 @@ import { useSearchParams } from "react-router";
 import ModelServiceSettings from "../settings/ModelServiceSettings";
 import LocalDataSettings from "../settings/LocalDataSettings";
 import {
+  ballModes,
+  selectBallMode,
   colorModes,
   getAppearance,
   resetAppearance,
@@ -100,7 +102,7 @@ export default function SettingsPage() {
               aria-labelledby="appearance-heading"
             >
               <h2 id="appearance-heading">外观</h2>
-              <fieldset className="settings-options appearance-modes">
+              <fieldset className="settings-options">
                 <legend>明暗模式</legend>
                 {colorModes.map((mode) => (
                   <label key={mode.id}>
@@ -132,6 +134,21 @@ export default function SettingsPage() {
                       aria-hidden="true"
                     />
                     <span>{theme.label}</span>
+                  </label>
+                ))}
+              </fieldset>
+              <fieldset className="settings-options">
+                <legend>游戏双球外观</legend>
+                {ballModes.map(mode => (
+                  <label key={mode.id}>
+                    <input
+                      type="radio"
+                      name="ball-mode"
+                      value={mode.id}
+                      checked={appearance.ballMode === mode.id}
+                      onChange={() => setAppearance(selectBallMode(mode.id))}
+                    />
+                    <span>{mode.label}</span>
                   </label>
                 ))}
               </fieldset>

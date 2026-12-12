@@ -4,54 +4,12 @@ import type { MapFrame } from "./OrbitMapView";
 import { orbitMapStyle, themeHex as hex, mixThemeColor as mix, type OrbitTheme } from "./OrbitTheme";
 import { pixelArtSpec, pixelGlyphs, drawPixelGlyph, drawPixelRing } from "./PixelDrawing";
 import { ORBIT_LANDING_MS, ORBIT_FAILURE_REVEAL_MS } from "../runtime/OrbitEnding";
+import { createPixelBallTextures, resolveBallPair, type BallDecoration, type BallPair, type PixelBallTemplate } from "./PixelBallArt";
 
 type Point = { x: number; y: number };
 
-type BallDecoration = Extract<OrbitTheme, { material: "pixel" }>["ballDecoration"];
-export type BallAppearance = { outline?: number };
-type BallPalette = Record<"S" | "B" | "L" | "H" | "C", number>;
-export type PixelBallTemplate = {
-  rows: readonly string[];
-  outline: number;
-  primary: BallPalette;
-  warm: BallPalette;
-};
-
-/** 写入原生像素，不插值；透明留白占2/3，使纹理中心和既有显示球径保持一致。 */
-export function paintPixelBall(ctx: CanvasRenderingContext2D, template: PixelBallTemplate, warm: boolean, outline = template.outline) {
-  const size = template.rows.length;
-  const palette: Record<string, number> = { ...(warm ? template.warm : template.primary), O: outline };
-  ctx.clearRect(0, 0, size * 3, size * 3);
-  template.rows.forEach((row, y) => [...row].forEach((role, x) => {
-    if (role === ".") return;
-    ctx.fillStyle = `#${palette[role].toString(16).padStart(6, "0")}`;
-    ctx.fillRect(size + x, size + y, 1, 1);
-  }));
-}
-
-/** 缓存随场景销毁；模板身份、球身份和轮廓色决定纹理，不依赖关卡或帧时间。 */
-export function createPixelBallTextures(scene: Phaser.Scene, template: PixelBallTemplate) {
-  const textures = new Map<string, Phaser.Textures.CanvasTexture>();
-  return (warm: boolean, appearance?: BallAppearance) => {
-    const outline = appearance?.outline ?? template.outline;
-    const key = `orbit-gem-${warm ? "warm" : "primary"}-${outline}`;
-    let texture = textures.get(key);
-    if (!texture) {
-      const size = template.rows.length * 3;
-      texture = scene.textures.createCanvas(key, size, size)!;
-      paintPixelBall(texture.context, template, warm, outline);
-      texture.setSmoothPixelArt(true);
-      texture.refresh();
-      textures.set(key, texture);
-    }
-    return texture;
-  };
-}
-
-
-
 export const gemBallSpec = {
-  pixels: 14,
+  pixels: pixelArtSpec.ballPixels,
   ringScale: [1, 1.3, 1.6, 1.9], ringAlpha: [.9, .7, .45, .2],
   trailAlpha: [.6, .45, .3, .15],
 } as const;
@@ -66,9 +24,11 @@ export function gemGuideSweep(angle: number, targetAngle: number, direction: 1 |
   return Math.max(0, Math.min(Math.PI * 2, (targetAngle - angle) * direction));
 }
 /** 四点、两格间隔优先；160ms仅为可见历史上限，段首及慢速时允许少画。 */
-export function gemTrailOffsets(grid: number, spacing: number, radiansPerMs: number, elapsedMs: number) {
+export function gemTrailOffsets(grid: number, spacing: number, radiansPerMs: number, elapsedMs: number, radius = 0) {
   const available = radiansPerMs * Math.min(Math.max(0, elapsedMs), 160);
-  return [1, 2, 3, 4].map(k => 2 * k * grid / spacing).filter(angle => angle <= available + 1e-10);
+  // Decorated trails start outside the sprite, without inventing pre-hit history.
+  const start = Math.max(2 * grid, radius + grid / 2);
+  return [0, 1, 2, 3].map(k => (start + 2 * k * grid) / spacing).filter(angle => angle <= available + 1e-10);
 }
 export function gemHitFrame(age: number) {
   return age >= 0 && age < 240 ? Math.floor(age / 60) : null;
@@ -83,14 +43,14 @@ export type GemBallFrame = {
 
 /** 宝石双球共用的圆周、拖尾和命中表现。只读取本帧状态，不拥有计时器或判定。 */
 export class GemBallEffects {
-  private readonly palette: Pick<PixelBallTemplate, "primary" | "warm">;
-  constructor(palette: Pick<PixelBallTemplate, "primary" | "warm">) { this.palette = palette; }
+  private readonly pair: BallPair;
+  constructor(pair: BallPair) { this.pair = pair; }
   private tones(warm: boolean) {
-    const { S, B, L, H } = warm ? this.palette.warm : this.palette.primary;
+    const { S, B, L, H } = warm ? this.pair.warm.palette : this.pair.primary.palette;
     return [S, B, L, H];
   }
   landingHighlight(age: number, warm: boolean) {
-    return age >= 0 && age < 120 ? (warm ? this.palette.warm : this.palette.primary).H : undefined;
+    return age >= 0 && age < 120 ? (warm ? this.pair.warm.palette : this.pair.primary.palette).H : undefined;
   }
 
   /** Reconstruct the last few successful arcs in score time. Never draw a
@@ -100,7 +60,7 @@ export class GemBallEffects {
     if (!frame.motion || frame.failed || !hit.index) return;
     const tile = track.anchorOffset + hit.index;
     const age = visualTimeMs - hit.at, end = points[tile];
-    const palette = tile % 2 ? this.palette.warm : this.palette.primary;
+    const palette = tile % 2 ? this.pair.warm.palette : this.pair.primary.palette;
     const beat = track.targets[hit.index - 1];
     const pixel = (x: number, y: number) =>
       g.fillRect(Math.round(x / grid) * grid, Math.round(y / grid) * grid, grid, grid);
@@ -127,7 +87,7 @@ export class GemBallEffects {
       const t = (visualTimeMs - Math.max(hit.at, beat * beatMs)) / Math.max(600, gap * beatMs);
       if (t >= 0 && t < 1) {
         for (const index of [last - 1, last]) {
-          const color = index % 2 ? this.palette.warm : this.palette.primary;
+          const color = index % 2 ? this.pair.warm.palette : this.pair.primary.palette;
           const { x, y } = points[index];
           for (let i = 1; i <= 6; i++) {
             g.fillStyle(color.L, .078 * (1 - t));
@@ -141,7 +101,7 @@ export class GemBallEffects {
       const duration = (track.targets[i] - track.targets[i - 1]) * beatMs;
       if (ago >= 360 || duration > 245) break;
       const from = points[track.anchorOffset + i];
-      const color = (track.anchorOffset + i) % 2 ? this.palette.primary : this.palette.warm;
+      const color = (track.anchorOffset + i) % 2 ? this.pair.primary.palette : this.pair.warm.palette;
       const sweep = duration / beatMs * track.radiansPerBeat[i];
       const count = Math.ceil(sweep * spacing / grid);
       for (let j = 0; j < count; j++) {
@@ -156,24 +116,45 @@ export class GemBallEffects {
 
   draw(g: Phaser.GameObjects.Graphics, frame: GemBallFrame, accent?: BallDecoration) {
     const { anchor, spacing, grid, diameter, angle, targetAngle, direction, movingWarm, hit } = frame;
-    const movingTones = this.tones(movingWarm);
+    const moving = movingWarm ? this.pair.warm : this.pair.primary;
     if (targetAngle !== null) {
       const sweep = gemGuideSweep(angle, targetAngle, direction);
       const count = Math.max(16, Math.round(Math.PI * 2 * spacing / (grid * 3)));
       for (let i = 0; i < count; i++) {
         const a = targetAngle + i / count * Math.PI * 2;
         const ahead = (((a - angle) * direction % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
-        g.fillStyle(movingTones[1], sweep > 0 && ahead <= sweep + 1e-8 ? .55 : .18);
-        g.fillRect(Math.round((anchor.x + Math.cos(a) * spacing) / grid) * grid,
-          Math.round((anchor.y + Math.sin(a) * spacing) / grid) * grid, grid, grid);
+        const active = sweep > 0 && ahead <= sweep + 1e-8;
+        const x = Math.round((anchor.x + Math.cos(a) * spacing) / grid) * grid;
+        const y = Math.round((anchor.y + Math.sin(a) * spacing) / grid) * grid;
+        // A dark foot keeps the lit arc visible over skies and bright road edges.
+        if (moving.guide !== undefined && active) {
+          g.fillStyle(moving.outline, .69);
+          g.fillRect(x, y + grid, grid, grid);
+        }
+        g.fillStyle(moving.guide ?? moving.palette.B, active ? (moving.guide === undefined ? .55 : .84) : .18);
+        g.fillRect(x, y, grid, grid);
       }
     }
     if (frame.motion && frame.moving) {
-      gemTrailOffsets(grid, spacing, frame.radiansPerMs, frame.elapsedMs).forEach((offset, i) => {
+      const movingTones = this.tones(movingWarm);
+      const radius = moving.guide === undefined ? 0 : diameter / 2;
+      gemTrailOffsets(grid, spacing, frame.radiansPerMs, frame.elapsedMs, radius).forEach((offset, i) => {
         const a = angle - direction * offset;
-        g.fillStyle(movingTones[3 - i], gemBallSpec.trailAlpha[i]);
-        g.fillRect(Math.round((anchor.x + Math.cos(a) * spacing) / grid) * grid,
-          Math.round((anchor.y + Math.sin(a) * spacing) / grid) * grid, grid, grid);
+        const x = Math.round((anchor.x + Math.cos(a) * spacing) / grid) * grid;
+        const y = Math.round((anchor.y + Math.sin(a) * spacing) / grid) * grid;
+        const alpha = gemBallSpec.trailAlpha[i];
+        if (accent === "pulse") {
+          g.fillStyle(moving.palette.B, alpha);
+          g.fillRect(x - grid, y - grid, 3 * grid, 3 * grid);
+        }
+        g.fillStyle(accent === "pulse" ? moving.palette.H : movingTones[3 - i], alpha);
+        g.fillRect(x, y, grid, grid);
+        if (accent === "signal" && i % 2 === 0) g.fillRect(x + grid, y, grid, grid);
+        if (accent === "stardust" && i === 2) {
+          g.fillStyle(moving.palette.H, alpha * .8);
+          g.fillRect(x - grid, y, grid * 3, grid);
+          g.fillRect(x, y - grid, grid, grid * 3);
+        }
       });
     }
     const index = hit ? gemHitFrame(hit.age) : null;
@@ -181,11 +162,39 @@ export class GemBallEffects {
     const tones = this.tones(hit.warm);
     drawPixelRing(g, hit.point.x, hit.point.y, diameter * gemBallSpec.ringScale[index] / 2, grid,
       tones[Math.max(0, 2 - index)], gemBallSpec.ringAlpha[index]);
-    if (accent === "wet-glint" && index < 3) {
+    if (accent && index < 3) this.drawAccent(g, accent, hit.point, diameter, grid, index, tones[3]);
+  }
+
+  private drawAccent(g: Phaser.GameObjects.Graphics, accent: BallDecoration, point: Point,
+    diameter: number, grid: number, index: number, highlight: number) {
+    if (accent === "duet") return;
+    if (accent !== "wet-glint") {
+      const x = Math.round(point.x / grid) * grid, y = Math.round(point.y / grid) * grid;
+      const offset = (Math.round(diameter / (2 * grid)) + 1 + index) * grid;
+      g.fillStyle(highlight, [.85, .56, .27][index]);
+      for (const side of [-1, 1]) {
+        if (accent === "ripple") {
+          g.fillRect(x + side * offset - grid, y + 2 * grid, 3 * grid, grid);
+          g.fillRect(x + side * (offset - grid), y + 4 * grid, 2 * grid, grid);
+        } else if (accent === "stardust") {
+          const sx = x + side * (offset - grid), sy = y - side * (offset - 2 * grid);
+          g.fillRect(sx, sy - grid, grid, 3 * grid);
+          g.fillRect(sx - grid, sy, 3 * grid, grid);
+        } else if (accent === "signal") {
+          g.fillRect(x + side * offset, y - 2 * grid, grid, 5 * grid);
+          for (const dy of [-2, 2]) g.fillRect(x + side * (offset - grid), y + dy * grid, grid, grid);
+        } else {
+          for (let bar = 0; bar < 3; bar++) {
+            const h = (bar === 1 ? 2 : 1) * grid;
+            g.fillRect(x + side * (offset + bar * 2 * grid), y - h, grid, h * 2 + grid);
+          }
+        }
+      }
+    } else {
       const length = [3, 5, 6][index] * grid;
       g.fillStyle(0xe0cda4, [.6, .4, .2][index]);
-      const x = Math.round((hit.point.x - length / 2) / grid) * grid;
-      const y = Math.round((hit.point.y + diameter / 2) / grid) * grid;
+      const x = Math.round((point.x - length / 2) / grid) * grid;
+      const y = Math.round((point.y + diameter / 2) / grid) * grid;
       g.fillRect(x, y, length, grid);
       g.fillRect(x + grid, y + grid * 2, length, grid);
     }
@@ -221,7 +230,8 @@ export class OrbitBalls {
   private readonly primaryBall: Phaser.GameObjects.Image;
   private readonly warmBall: Phaser.GameObjects.Image;
   private readonly pixelBallTextures: ReturnType<typeof createPixelBallTextures>;
-  private readonly gemEffects: GemBallEffects;
+  private readonly template: PixelBallTemplate;
+  private gemEffects!: GemBallEffects;
   private readonly track: OrbitTrack;
   private readonly drawing: Phaser.GameObjects.Graphics;
   private colors!: ReturnType<typeof orbitMapStyle>["colors"];
@@ -231,8 +241,8 @@ export class OrbitBalls {
   constructor(scene: Phaser.Scene, drawing: Phaser.GameObjects.Graphics, track: OrbitTrack, template: PixelBallTemplate) {
     this.drawing = drawing;
     this.track = track;
-    this.pixelBallTextures = createPixelBallTextures(scene, template);
-    this.gemEffects = new GemBallEffects(template);
+    this.template = template;
+    this.pixelBallTextures = createPixelBallTextures(scene);
     this.primaryTexture = scene.textures.createCanvas("orbit-map-primary", 96, 96)!;
     this.warmTexture = scene.textures.createCanvas("orbit-map-warm", 96, 96)!;
     this.primaryBall = scene.add.image(0, 0, this.primaryTexture);
@@ -244,8 +254,10 @@ export class OrbitBalls {
     this.pixel = theme.material === "pixel";
     this.decoration = theme.material === "pixel" ? theme.ballDecoration : undefined;
     if (theme.material === "pixel") {
-      this.primaryBall.setTexture(this.pixelBallTextures(false, theme.ballAppearance).key);
-      this.warmBall.setTexture(this.pixelBallTextures(true, theme.ballAppearance).key);
+      const pair = resolveBallPair(this.template, theme.ballAppearance);
+      this.gemEffects = new GemBallEffects(pair);
+      this.primaryBall.setTexture(this.pixelBallTextures(pair.primary).key);
+      this.warmBall.setTexture(this.pixelBallTextures(pair.warm).key);
     } else {
       this.paintBall(this.primaryTexture, this.colors.primary);
       this.paintBall(this.warmTexture, this.colors.warm);

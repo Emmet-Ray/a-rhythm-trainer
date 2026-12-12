@@ -1,10 +1,11 @@
 import { useContext, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { orbitThemeStyle } from "../rendering/OrbitTheme";
-import { DEFAULT_ORBIT_THEME, getOrbitTheme, pixelAssets } from "../catalog";
+import { contrastBalls, DEFAULT_ORBIT_THEME, getOrbitTheme, pixelAssets } from "../catalog";
 import { GameIcon } from "./GameIcon";
 import { Link } from "react-router";
 import { createLevelTrack, levelTitleWithVersion, type GameLevel } from "../core/GameLevel";
 import { PlaybackContext } from "../../practice/PlaybackGroup";
+import { getAppearance } from "../../settings/appearance";
 import { getSoundPreferences } from "../../settings/soundPreferences";
 import { getTappingTimingWindows } from "../../settings/tappingPrecision";
 import { useBrowsingState } from "../../navigation/usePageNavigation";
@@ -37,7 +38,11 @@ export function GameWorkspace({ level }: { level: GameLevel }) {
   const [bpmOverride, setBpmOverride] = useBrowsingState<number | null>(`game:${level.id}:bpm`, null);
   const bpm = bpmOverride ?? defaultBpm;
   const theme = useMemo(() => {
-    const base = level.visualTheme ?? getOrbitTheme(DEFAULT_ORBIT_THEME);
+    let base = level.visualTheme ?? getOrbitTheme(DEFAULT_ORBIT_THEME);
+    const { ballMode } = getAppearance();
+    if (base.material === "pixel" && ballMode !== "level") {
+      base = { ...base, ballAppearance: ballMode === "contrast" ? contrastBalls : undefined, ballDecoration: undefined };
+    }
     if (base.material !== "pixel" || !base.pixelEnvironment.posters || !level.exercise || level.category !== "rhythm") return base;
     const examples = exercisePosterExamples(level.exercise);
     return { ...base, pixelEnvironment: { ...base.pixelEnvironment,

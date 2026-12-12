@@ -39,3 +39,5 @@ export const gameImages = [...Object.values(sharedImages), ...gameLevels.flatMap
 export { pixelAssets } from "../game-content/shared/assets";
 
 export { default as soundFontBanks } from "../game-content/shared/audio/soundfonts.json";
+
+export { contrastBalls } from "../game-content/shared/ballTemplate";

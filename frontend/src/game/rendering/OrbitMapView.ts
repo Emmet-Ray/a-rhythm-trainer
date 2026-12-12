@@ -1,6 +1,7 @@
 import Phaser from "phaser";
 import { OrbitBackdrop, type OrbitVisualTimeline } from "./OrbitBackdrop";
-import { OrbitBalls, type PixelBallTemplate } from "./OrbitBalls";
+import { OrbitBalls } from "./OrbitBalls";
+import type { PixelBallTemplate } from "./PixelBallArt";
 import { OrbitRoad } from "./OrbitRoad";
 import { createOrbitMapCamera } from "./OrbitMapCamera";
 import { pixelArtSpec, pixelMapMetrics } from "./PixelDrawing";
