@@ -31,13 +31,13 @@ import backgroundUrl from "./assets/background.png?url";
 - `../game/catalog.ts` 是注册和组装入口，收集关卡、主题、图像及音色库清单；共享 `assets.ts` 同时声明发布图片与默认视觉资源组合；`../game/ui/` 从 catalog 获取内容并注入引擎。引擎不了解具体歌曲 ID。
 - `public/assets/game/levels/<id>/` 存放专属发布资源，`public/assets/game/shared/` 存放共用资源；这里的路径相对于 frontend。可编辑源留在内容目录，运行时只加载导出成品。
 
-新增关卡时创建内容目录，入口满足 `GameLevel`，再在 catalog 注册。修改现有关卡时从入口寻找拥有者，避免在全局表重复保存配色、路径或谱面。视觉时间线属于关卡，场景使用原谱从 0 开始的小节编号，`cropX`、`cropY` 从 0（左／上）到 1（右／下），省略纵向位置时顶对齐。
+新增关卡时创建内容目录，入口满足 `GameLevel`，再在 catalog 注册。修改现有关卡时从入口寻找拥有者，避免在全局表重复保存配色、路径或谱面。视觉时间线属于关卡，场景使用原谱从 0 开始的小节编号，`cropX`、`cropY` 从 0（左／上）到 1（右／下），省略纵向位置时顶对齐。可选的 `visualTimeline.drawPixels` 使用原谱小节位置（含小数部分）和当前图片的像素坐标绘制背景细节。保持无状态，选段时直接定位，收尾随音频时钟推进到范围末尾，减少动态效果时跳过。
 
 路线修改应同时检查节奏单元的入口、出口及旋转状态，并接回完整地图验证；局部合法不代表全图不交叉。可读性需结合实际跟随与敲击判断，不以减少反转次数作为优化目标。
 
 ## 公共素材
 
-像素双球由 `shared/ballTemplate.ts` 统一定义造型与青绿／暖金身份色，无需导出图片。像素主题仅可通过 `ballAppearance.outline` 覆盖轮廓色；所有像素关卡共用轨道提示、拖尾与命中反馈；`ballDecoration` 仅允许湿路闪光装饰，不改变落点规则。哑光主题使用自己的绘法。显示与缓存实现归 `game/rendering/OrbitBalls.ts`。
+像素双球由 `shared/ballTemplate.ts` 统一定义造型与青绿／暖金身份色，无需导出图片。像素主题仅可通过 `ballAppearance.outline` 覆盖轮廓色；所有像素关卡共用轨道提示、拖尾与命中反馈；`ballDecoration` 可选湿路闪光（`wet-glint`）或双球合奏（`duet`）。合奏在准确命中时增加粒子，密集段保留短暂双色弧线，长间隔前点亮光圈，完整终点的双球光晕随尾音消退。装饰不改变判定与落点规则。哑光主题使用自己的绘法。显示与缓存实现归 `game/rendering/OrbitBalls.ts`。
 
 `shared/art/practice-room.px.js` 提供基础节奏关卡共用的像素排练室，高窗与木地板框出中央安静墙面，节拍器位于手机安全取景区。背景资源统一在 `shared/assets.ts` 声明，道路和取景由 `shared/themes.ts` 维护；保留默认主题 ID 以兼容已有引用。曲目使用各自专属场景。
 

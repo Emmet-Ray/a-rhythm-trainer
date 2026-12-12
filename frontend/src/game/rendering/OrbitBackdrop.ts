@@ -15,10 +15,13 @@ export function backdropFrame(sourceWidth: number, sourceHeight: number, width: 
 
 
 export type VisualScene = BackdropImage;
+export type BackdropRect = (x: number, y: number, width: number, height: number, color: number, alpha: number) => void;
 /** Original score measure indexes, including pickup. Transition duration is measured in bars.
  * A sequence belongs to a level and only runs under its designated theme.
  */
 export type OrbitVisualTimeline = {
+  /** Original fractional measure, current image pixels. Omitted under reduced motion. */
+  drawPixels?: (position: number, rect: BackdropRect) => void;
   theme: OrbitThemeId;
   scenes: readonly [VisualScene & { measure: 0 }, ...(VisualScene & { measure: number; transitionMeasures: number })[]];
 };
@@ -35,20 +38,23 @@ export function visualSceneAt(timeline: OrbitVisualTimeline, track: OrbitTrack, 
   const current = timeline.scenes[index], previous = timeline.scenes[Math.max(0, index - 1)];
   const duration = 'transitionMeasures' in current ? current.transitionMeasures : 0;
   const progress = !motion || duration <= 0 ? 1 : Math.min(1, (position - current.measure) / duration);
-  return { previous, current, mix: progress * progress * (3 - 2 * progress) };
+  return { previous, current, position, mix: progress * progress * (3 - 2 * progress) };
 }
 /** Two preloaded image layers crossfade in score time. No canvas uploads per frame. */
 class OrbitVisualBackdrop {
+  private readonly pixels?: Phaser.GameObjects.Graphics;
   private readonly layers: Phaser.GameObjects.Image[];
   private readonly timeline?: OrbitVisualTimeline;
   constructor(scene: Phaser.Scene, timeline?: OrbitVisualTimeline) {
     this.timeline = timeline;
     this.layers = timeline ? [scene.add.image(0, 0, timeline.scenes[0].image), scene.add.image(0, 0, timeline.scenes[0].image)] : [];
+    if (timeline?.drawPixels) this.pixels = scene.add.graphics();
     this.layers.forEach(layer => layer.setOrigin(0).setVisible(false));
   }
   draw(theme: OrbitThemeId, track: OrbitTrack, beat: number, motion: boolean, width: number, height: number) {
     const active = this.timeline?.theme === theme;
     this.layers.forEach(layer => layer.setVisible(active));
+    this.pixels?.clear();
     if (!active || !this.timeline) return false;
     const frame = visualSceneAt(this.timeline, track, beat, motion);
     const place = (layer: Phaser.GameObjects.Image, scene: VisualScene, alpha: number) => {
@@ -59,6 +65,13 @@ class OrbitVisualBackdrop {
     };
     place(this.layers[0], frame.previous, 1);
     place(this.layers[1], frame.current, frame.mix);
+    const pixels = this.pixels, layer = this.layers[1];
+    if (motion && pixels && this.timeline.drawPixels) {
+      pixels.setPosition(layer.x, layer.y).setScale(layer.scaleX, layer.scaleY);
+      this.timeline.drawPixels(frame.position, (x, y, w, h, color, alpha) => {
+        pixels.fillStyle(color, alpha).fillRect(Math.round(x), Math.round(y), w, h);
+      });
+    }
     return true;
   }
 }

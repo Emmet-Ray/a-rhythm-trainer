@@ -7,6 +7,7 @@ import { ORBIT_LANDING_MS, ORBIT_FAILURE_REVEAL_MS } from "../runtime/OrbitEndin
 
 type Point = { x: number; y: number };
 
+type BallDecoration = Extract<OrbitTheme, { material: "pixel" }>["ballDecoration"];
 export type BallAppearance = { outline?: number };
 type BallPalette = Record<"S" | "B" | "L" | "H" | "C", number>;
 export type PixelBallTemplate = {
@@ -92,7 +93,68 @@ export class GemBallEffects {
     return age >= 0 && age < 120 ? (warm ? this.palette.warm : this.palette.primary).H : undefined;
   }
 
-  draw(g: Phaser.GameObjects.Graphics, frame: GemBallFrame, accent?: "wet-glint") {
+  /** Reconstruct the last few successful arcs in score time. Never draw a
+   * straight connector between alternating balls or across a practice cut. */
+  drawDuet(g: Phaser.GameObjects.Graphics, frame: MapFrame, track: OrbitTrack, diameter: number) {
+    const { hit, beatMs, visualTimeMs, grid, spacing, points, last, landed } = frame;
+    if (!frame.motion || frame.failed || !hit.index) return;
+    const tile = track.anchorOffset + hit.index;
+    const age = visualTimeMs - hit.at, end = points[tile];
+    const palette = tile % 2 ? this.palette.warm : this.palette.primary;
+    const beat = track.targets[hit.index - 1];
+    const pixel = (x: number, y: number) =>
+      g.fillRect(Math.round(x / grid) * grid, Math.round(y / grid) * grid, grid, grid);
+
+    if (age >= 0 && age < 120) {
+      g.fillStyle(palette.H, .42 * (1 - age / 120));
+      g.fillCircle(end.x, end.y, spacing * pixelArtSpec.roadWidthRatio / 2);
+    }
+    if (age >= 0 && age < 200 && frame.snapshot.feedback === "准确") {
+      const t = age / 200;
+      g.fillStyle(palette.L, .94 * (1 - t));
+      for (const x of [-1, 0, 1]) {
+        pixel(end.x + x * diameter * (.44 + .42 * t),
+          end.y - diameter * (.38 + (1.25 - Math.abs(x) * .45) * t - .4 * t * t));
+      }
+    }
+    // A held landing or rest gives a phrase room to breathe.
+    const gap = (track.targets[hit.index] ?? track.durationBeats) - beat;
+    if (gap >= 1 && age >= 0 && age < 460) {
+      const t = age / 460;
+      drawPixelRing(g, end.x, end.y, diameter * (.62 + .84 * t), grid, palette.H, .46 * (1 - t));
+    }
+    if (landed && last === points.length - 1) {
+      const t = (visualTimeMs - Math.max(hit.at, beat * beatMs)) / Math.max(600, gap * beatMs);
+      if (t >= 0 && t < 1) {
+        for (const index of [last - 1, last]) {
+          const color = index % 2 ? this.palette.warm : this.palette.primary;
+          const { x, y } = points[index];
+          for (let i = 1; i <= 6; i++) {
+            g.fillStyle(color.L, .078 * (1 - t));
+            g.fillCircle(x, y, spacing * (.22 + i * .082 + .14 * Math.sin(t * Math.PI)));
+          }
+        }
+      }
+    }
+    for (let i = frame.pose.anchor - 1; i > 0; i--) {
+      const ago = visualTimeMs - track.targets[i] * beatMs;
+      const duration = (track.targets[i] - track.targets[i - 1]) * beatMs;
+      if (ago >= 360 || duration > 245) break;
+      const from = points[track.anchorOffset + i];
+      const color = (track.anchorOffset + i) % 2 ? this.palette.primary : this.palette.warm;
+      const sweep = duration / beatMs * track.radiansPerBeat[i];
+      const count = Math.ceil(sweep * spacing / grid);
+      for (let j = 0; j < count; j++) {
+        const t = j / count, fade = 1 - (ago + t * duration) / 360;
+        if (fade <= 0) break;
+        const a = track.angles[i] + track.directions[i] * sweep * (1 - t);
+        g.fillStyle(color.L, .65 * fade);
+        pixel(from.x + spacing * Math.cos(a), from.y + spacing * Math.sin(a));
+      }
+    }
+  }
+
+  draw(g: Phaser.GameObjects.Graphics, frame: GemBallFrame, accent?: BallDecoration) {
     const { anchor, spacing, grid, diameter, angle, targetAngle, direction, movingWarm, hit } = frame;
     const movingTones = this.tones(movingWarm);
     if (targetAngle !== null) {
@@ -165,7 +227,7 @@ export class OrbitBalls {
   private colors!: ReturnType<typeof orbitMapStyle>["colors"];
   private pixel = false;
   private pixelCell = 3;
-  private decoration?: "wet-glint";
+  private decoration?: BallDecoration;
   constructor(scene: Phaser.Scene, drawing: Phaser.GameObjects.Graphics, track: OrbitTrack, template: PixelBallTemplate) {
     this.drawing = drawing;
     this.track = track;
@@ -228,6 +290,7 @@ export class OrbitBalls {
     const moving = { x: anchor.x + Math.cos(pose.angle) * spacing, y: anchor.y + Math.sin(pose.angle) * spacing };
     if (this.pixel) {
       const start = pose.anchor === 0 ? (this.track.targets[0] ?? 0) - this.track.leadInBeats : this.track.targets[pose.anchor - 1];
+      if (this.decoration === "duet") this.gemEffects.drawDuet(g, frame, this.track, displayRadius * 2);
       this.gemEffects.draw(g, {
         anchor, spacing, grid, diameter: displayRadius * 2, angle: pose.angle, direction: pose.direction,
         targetAngle: pose.anchor < this.track.targets.length ? this.track.angles[pose.anchor + 1] - Math.PI : null,

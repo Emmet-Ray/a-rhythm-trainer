@@ -67,7 +67,10 @@ export class OrbitMapView {
   draw(frame: Frame) {
     const { width, height } = this.scene.scale;
     if (width <= 0 || height <= 0) return;
-    const { grid, gridX, gridY } = this.backdrop.draw(this.track, frame.timeMs / frame.beatMs, frame.motion, width, height);
+    // Motion stops on the last hit. Scenery follows the held notes through their release.
+    const ending = frame.snapshot.phase === "finishing" || frame.snapshot.phase === "completed";
+    const sceneTime = ending ? frame.visualTimeMs : frame.timeMs;
+    const { grid, gridX, gridY } = this.backdrop.draw(this.track, sceneTime / frame.beatMs, frame.motion, width, height);
     const camera = this.camera(frame.timeMs, frame.beatMs, width, height), spacing = camera.spacing;
     const point = (p: Point) => ({ x: camera.x - gridX + p.x * spacing, y: camera.y - gridY + p.y * spacing });
     const pose = orbitPose(frame.timeMs, frame.beatMs, this.track, frame.snapshot.hits);
