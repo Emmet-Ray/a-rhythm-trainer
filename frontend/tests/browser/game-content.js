@@ -30,7 +30,9 @@ async page => {
       const response = await fetch(url);
       if (!response.ok || !(await response.arrayBuffer()).byteLength) throw Error('Missing content: ' + url);
     }
-    return { levels: gameLevels.map(level => ({ id: level.id, theme: level.visualTheme?.id ?? DEFAULT_ORBIT_THEME })),
+    return { levels: gameLevels.map(level => ({
+      id: level.id, title: level.title, versionLabel: level.versionLabel, theme: level.visualTheme?.id ?? DEFAULT_ORBIT_THEME,
+    })),
       songCount: gameLevels.filter(level => level.category !== 'rhythm').length, themes: orbitThemes.map(theme => theme.id) };
   });
   const ready = () => page.waitForFunction(() => document.querySelector('.orbit-start')?.disabled === false);
@@ -69,8 +71,19 @@ async page => {
   } else if (await pager.count()) {
     throw Error('Single-page song catalog shows pagination');
   }
+  for (const level of content.levels.filter(level => level.versionLabel)) {
+    await search.fill(level.title);
+    const card = page.locator(`.orbit-level-link[href="/game/${level.id}"]`);
+    if (await card.locator('h3').textContent() !== level.title) throw Error('Incorrect card title: ' + level.id);
+  }
   for (const level of content.levels) {
     await page.goto(origin + '/game/' + level.id); await ready();
+    if (level.versionLabel) {
+      if (await page.locator('#orbit-heading').textContent() !== level.title) throw Error('Incorrect title: ' + level.id);
+      await page.getByRole('button', { name: '练习设置', exact: true }).click();
+      if (!(await page.locator('.orbit-about').innerText()).includes(level.versionLabel)) throw Error('Missing version: ' + level.id);
+      await page.getByRole('button', { name: '取消', exact: true }).click();
+    }
     if (await page.locator('.orbit-stage').getAttribute('data-visual-theme') !== level.theme) throw Error('Incorrect default: ' + level.id);
     if (await page.locator('.orbit-canvas canvas').count() !== 1) throw Error('Missing or duplicate canvas: ' + level.id);
   }

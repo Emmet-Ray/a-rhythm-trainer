@@ -23,6 +23,7 @@ export const eighthTriplet = {
   id: "eighth-triplet", title: "二平均与三连音混合", description: "二等分与三等分交替",
   // 首次直角保持顺时针，后续显式反转连接 90° 与 60° 折线。
   twirlTiles: Array.from({ length: 18 }, (_, i) => i + 2),
+  creatorModel: "Claude Opus5.5",
   category: "rhythm" as const,
   exercise, music: createPracticeMusic(exercise, phrases, "joy"),
 };

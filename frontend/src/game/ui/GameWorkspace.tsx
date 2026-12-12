@@ -3,7 +3,7 @@ import { orbitThemeStyle } from "../rendering/OrbitTheme";
 import { DEFAULT_ORBIT_THEME, getOrbitTheme, orbitThemes, pixelAssets } from "../catalog";
 import { GameIcon } from "./GameIcon";
 import { Link } from "react-router";
-import { createLevelTrack, type GameLevel } from "../core/GameLevel";
+import { createLevelTrack, levelTitleWithVersion, type GameLevel } from "../core/GameLevel";
 import { PlaybackContext } from "../../practice/PlaybackGroup";
 import { getSoundPreferences } from "../../settings/soundPreferences";
 import { getTappingTimingWindows } from "../../settings/tappingPrecision";
@@ -164,6 +164,10 @@ export function GameWorkspace({ level }: { level: GameLevel }) {
     </div>
     <p id="orbit-instructions" className="sr-only">按空格键或点击游戏区域敲击，按 Esc 结束。</p>
     {error && <p className="orbit-error" role="alert">{error}</p>}
-    {settingsOpen && <GameSettingsDialog about={level.music ? { title: level.title, credit: level.music.credit ?? "原创音乐", description: level.description } : undefined} sections={level.music?.sections} theme={theme} bpm={bpm} defaultBpm={defaultBpm} range={range} measureCount={fullTrack.range.endMeasure} onApply={applySettings} onClose={() => setSettingsOpen(false)} />}
+    {settingsOpen && <GameSettingsDialog about={level.music ? {
+      title: levelTitleWithVersion(level),
+      credit: level.music.credit ?? "原创音乐",
+      description: level.description,
+    } : undefined} sections={level.music?.sections} theme={theme} bpm={bpm} defaultBpm={defaultBpm} range={range} measureCount={fullTrack.range.endMeasure} onApply={applySettings} onClose={() => setSettingsOpen(false)} />}
   </section>;
 }

@@ -86,12 +86,20 @@
 .orbit-level-group--music .orbit-level-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr)); gap: 32px 24px; }
 .orbit-level-group--music .orbit-level-list > li { display: grid; }
 .orbit-level-group--music .orbit-level-link { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr; gap: 12px; padding: 8px; margin: -8px; border: 0; border-radius: 12px; align-content: start; }
-.orbit-level-group--music .orbit-level-description { display: flex; flex-direction: column; align-self: stretch; }
+.orbit-level-group--music .orbit-level-description { container: song-info / inline-size; display: flex; flex-direction: column; align-self: stretch; }
 .orbit-level-group--music h3 { line-height: 1.4; margin-bottom: 6px; }
 .orbit-level-art { aspect-ratio: 16 / 9; overflow: hidden; border-radius: 8px; background: var(--ds-hover); }
 .orbit-level-art img { width: 100%; height: 100%; object-fit: cover; display: block; transition: filter 140ms ease; }
 .orbit-level-link:is(:hover,:focus-visible) img { filter: brightness(1.08); }
-.orbit-level-description .orbit-level-meta { display: flex; gap: 8px; margin-top: auto; font-size: 13px; font-variant-numeric: tabular-nums; }
+.orbit-level-description .orbit-level-meta { display: flex; flex-wrap: wrap; gap: 0 8px; margin-top: auto; font-size: 13px; font-variant-numeric: tabular-nums; }
+.orbit-level-meta > span { display: flex; column-gap: inherit; overflow-wrap: anywhere; }
+@container song-info (max-width: 239px) {
+  .orbit-level-description .orbit-level-meta { font-size: 12px; column-gap: 4px; }
+}
+@container song-info (max-width: 209px) {
+  .orbit-level-meta > .orbit-level-model { flex-basis: 100%; }
+  .orbit-level-model > [aria-hidden] { display: none; }
+}
 /* Reading order stays row-major, including when the assistant narrows the page. */
 .orbit-level-group--rhythm .orbit-level-list { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px; }
 .orbit-level-group--rhythm .orbit-level-link { container: rhythm-card / inline-size; height: 100%; display: flex; flex-direction: column; align-items: stretch; gap: 0; padding: 0; border: 1px solid var(--ds-line); border-radius: 12px; overflow: hidden; }
@@ -123,7 +131,6 @@
 @media (max-width:680px) {
   .orbit-level-group--music .orbit-level-list { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px 12px; }
   .orbit-level-description h3 { font-size: 16px; }
-  .orbit-level-description .orbit-level-meta { font-size: 12px; gap: 8px; flex-wrap: wrap; }
   .orbit-categories { gap: 24px; }
   .orbit-catalog-toolbar { margin-bottom: 20px; }
 }

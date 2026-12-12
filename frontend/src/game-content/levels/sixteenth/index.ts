@@ -16,6 +16,7 @@ export const sixteenth = {
   id: "sixteenth", title: "四平均", description: "一拍四下，均匀等分",
   // 首次 45° 保持顺时针；后续显式反转，让折线持续展开而不闭合。
   twirlTiles: Array.from({ length: 30 }, (_, i) => i + 2),
+  creatorModel: "Claude Opus5.5",
   category: "rhythm" as const,
   exercise, music: createPracticeMusic(exercise, phrases, "joy"),
 };

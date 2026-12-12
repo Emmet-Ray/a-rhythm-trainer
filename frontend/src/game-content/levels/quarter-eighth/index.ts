@@ -24,6 +24,7 @@ const phrases = [
 export const quarterEighth = {
   id: "quarter-eighth", title: "四分与二平均混合", description: "一下与两下交替",
   twirlTiles: [6, 7, 8, 9, 10, 11, 12, 14, 15, 17, 18, 19, 20, 22, 23],
+  creatorModel: "Claude Opus5.5",
   category: "rhythm" as const,
   exercise, music: createPracticeMusic(exercise, phrases, "twinkle"),
 };

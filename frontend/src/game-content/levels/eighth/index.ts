@@ -15,6 +15,7 @@ export const eighth = {
   id: "eighth", title: "二平均", description: "一拍两下，均匀等分",
   // 首个拐角延续顺时针，之后每次反转使阶梯持续展开。
   twirlTiles: Array.from({ length: 30 }, (_, i) => i + 2),
+  creatorModel: "Claude Opus5.5",
   category: "rhythm" as const,
   exercise, music: createPracticeMusic(exercise, phrases, "joy"),
 };

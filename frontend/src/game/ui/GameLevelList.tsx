@@ -3,7 +3,7 @@ import { Search, X } from "lucide-react";
 import { useRef } from "react";
 import { Link } from "react-router";
 import { gameLevels, getOrbitTheme, DEFAULT_ORBIT_THEME } from "../catalog";
-import { createLevelTrack, type GameLevel } from "../core/GameLevel";
+import { createLevelTrack, levelTitleWithVersion, type GameLevel } from "../core/GameLevel";
 import { useBrowsingState } from "../../navigation/usePageNavigation";
 import { Pagination } from "../../ui/Pagination";
 import { pageBounds } from "../../ui/pageBounds";
@@ -23,7 +23,8 @@ function LevelLink({ level, index }: { level: GameLevel; index: number }) {
   const theme = level.visualTheme ?? getOrbitTheme(DEFAULT_ORBIT_THEME);
   const image = theme?.material === "pixel" ? theme.pixelEnvironment : undefined;
   return <li>
-    <Link className="orbit-level-link" to={`/game/${level.id}`} aria-label={`开始${level.title}`}>
+    <Link className="orbit-level-link" to={`/game/${level.id}`} aria-label={`开始${levelTitleWithVersion(level)}`}
+      aria-describedby={`level-info-${level.id}`}>
       {level.category === "rhythm" && level.exercise
         ? <RhythmCardPoster exercise={level.exercise} number={index + 1} />
         : image && <div className="orbit-level-art">
@@ -31,7 +32,11 @@ function LevelLink({ level, index }: { level: GameLevel; index: number }) {
         </div>}
       <div className="orbit-level-description">
         <h3>{level.title}</h3>
-        {level.category !== "rhythm" ? <p className="orbit-level-meta"><span>{durations.get(level.id)}</span><span aria-hidden="true">·</span><span>{`${level.music!.recommendedBpm} BPM`}</span></p> : <p>{level.description}</p>}
+        {level.category !== "rhythm" ? <p id={`level-info-${level.id}`} className="orbit-level-meta">
+          <span>{durations.get(level.id)}</span>
+          <span><span aria-hidden="true">·</span>{`${level.music!.recommendedBpm} BPM`}</span>
+          {level.creatorModel && <span className="orbit-level-model"><span aria-hidden="true">·</span>{level.creatorModel}</span>}
+        </p> : <p id={`level-info-${level.id}`}>{level.description}</p>}
       </div>
     </Link>
   </li>;

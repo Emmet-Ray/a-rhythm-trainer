@@ -36,13 +36,14 @@ test('关卡目录先展示音乐，再按原学习顺序展示专项；每关�
   assert.equal((rhythm.match(/orbit-level-number/g)??[]).length,gameLevels.filter(level=>level.category === "rhythm").length);
   assert.equal((html.match(/class="orbit-level-art"/g)??[]).length,gameLevels.filter(level=>level.category !== "rhythm").length);
 });
-test('音乐关显示建议 BPM 和对应的完整乐句时长，专项不冒用统一速度',()=>{
+test('曲目按顺序显示时长、建议 BPM 和制作模型，基础节奏不显示曲目元信息',()=>{
   const html=render('/game');
   for(const level of gameLevels.filter(level=>level.category !== "rhythm")) {
     const id=level.id,bpm=level.music.recommendedBpm,seconds=Math.round(createLevelTrack(level).durationBeats*60/bpm);
     const start=html.indexOf(`href="/game/${id}"`),end=html.indexOf('</a>',start),entry=html.slice(start,end);
-    assert.ok(entry.includes(`${bpm} BPM`));
-    assert.ok(entry.includes(`${Math.floor(seconds/60)}:${String(seconds%60).padStart(2,"0")}`));
+    const duration=`${Math.floor(seconds/60)}:${String(seconds%60).padStart(2,"0")}`;
+    const meta=entry.match(/class="orbit-level-meta">(.+?)<\/p>/)[1].replace(/<[^>]+>/g,'');
+    assert.equal(meta,[duration,`${bpm} BPM`,level.creatorModel].filter(Boolean).join('·'));
   }
   const rhythm=html.slice(html.indexOf('aria-labelledby="rhythm-levels-heading"'));
   assert.doesNotMatch(rhythm,/BPM|orbit-level-meta/);

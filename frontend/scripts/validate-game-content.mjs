@@ -26,6 +26,15 @@ try {
   for (const level of gameLevels) {
     if (ids.has(level.id)) errors.push(`Duplicate level ID: ${level.id}`);
     ids.add(level.id);
+    if (level.category !== 'rhythm' && level.title !== level.music?.title) {
+      errors.push(`${level.id}: use the song title for the level and put version details in versionLabel`);
+    }
+    for (const field of ['versionLabel', 'creatorModel']) {
+      const value = level[field];
+      if (value !== undefined && (typeof value !== 'string' || !value || value !== value.trim())) {
+        errors.push(`${level.id}: ${field} must be a non-empty, trimmed string`);
+      }
+    }
     if (level.visualTheme && themes.get(level.visualTheme.id) !== level.visualTheme) errors.push(`Conflicting theme: ${level.id}`);
     try {
       const track = createLevelTrack(level);

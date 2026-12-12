@@ -23,6 +23,7 @@ export const triplet = {
   id: "triplet", title: "三连音", description: "一拍三下，三等分",
   // 首次 60° 保持顺时针，后续通过显式反转让折线持续展开。
   twirlTiles: Array.from({ length: 22 }, (_, i) => i + 2),
+  creatorModel: "Claude Opus5.5",
   category: "rhythm" as const,
   exercise, music: createPracticeMusic(exercise, phrases, "joy"),
 };

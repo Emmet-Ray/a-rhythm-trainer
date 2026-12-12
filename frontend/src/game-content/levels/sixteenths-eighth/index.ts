@@ -16,6 +16,7 @@ const phrases = [
 export const sixteenthsEighth = {
   id: "sixteenths-eighth", title: pattern.label, description: "一拍三下：短、短、长",
   twirlTiles: Array.from({ length: 22 }, (_, i) => i + 2),
+  creatorModel: "Claude Opus5.5",
   category: "rhythm" as const,
   exercise, music: createPracticeMusic(exercise, phrases, "joy"),
 };

@@ -11,9 +11,18 @@ export type GameLevel = {
   visualTheme?: OrbitTheme;
   images?: readonly GameImageAsset[];
   visualTimeline?: OrbitVisualTimeline;
-  id: string; title: string; description: string; speedChanges?: readonly OrbitSpeedChange[];
+  id: string;
+  title: string;
+  versionLabel?: string;
+  creatorModel?: string;
+  description: string;
+  speedChanges?: readonly OrbitSpeedChange[];
   twirlTiles: readonly number[];
 } & ({ exercise: RhythmExercise; music?: MusicScore } | { exercise?: never; music: MusicScore });
+
+export function levelTitleWithVersion(level: GameLevel) {
+  return level.versionLabel ? `${level.title} · ${level.versionLabel}` : level.title;
+}
 
 /** 统一选择关卡的节奏来源与转速事件；页面无需了解图片曲谱的延音表示。 */
 export function createLevelTrack(level: GameLevel) {

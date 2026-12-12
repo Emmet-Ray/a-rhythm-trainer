@@ -16,6 +16,7 @@ const phrases = [
 export const reverseDottedEighth = {
   id: "reverse-dotted-eighth", title: pattern.label, description: "一拍两下：短长 1:3",
   twirlTiles: [2, 4, 6, 8, 10, 12, 14],
+  creatorModel: "Claude Opus5.5",
   category: "rhythm" as const,
   exercise, music: createPracticeMusic(exercise, phrases, "joy"),
 };

@@ -22,6 +22,7 @@ export const eighthSixteenth = {
   id: "eighth-sixteenth", title: "二平均与四平均混合", description: "两下与四下交替",
   // 首次转角延续顺时针，之后通过显式反转连接直角阶梯和斜向折线。
   twirlTiles: Array.from({ length: 22 }, (_, i) => i + 2),
+  creatorModel: "Claude Opus5.5",
   category: "rhythm" as const,
   exercise, music: createPracticeMusic(exercise, phrases, "joy"),
 };
