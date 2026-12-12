@@ -159,11 +159,6 @@ export class OrbitBackdrop {
     else this.backdrop.setPosition(0, 0).setDisplaySize(width, height);
     this.backdrop.setVisible(!this.visualBackdrop.draw(theme.id, track, beat, motion, width, height));
     this.fade.setDisplaySize(width, height).setVisible(!pixel);
-    const grid = pixel ? bounds.width / this.backdropTexture.width : 1;
-    return {
-      grid,
-      gridX: pixel ? ((bounds.x % grid) + grid) % grid - grid : 0,
-      gridY: pixel ? ((bounds.y % grid) + grid) % grid - grid : 0,
-    };
+    return pixel ? bounds.width / this.backdropTexture.width : 1;
   }
 }

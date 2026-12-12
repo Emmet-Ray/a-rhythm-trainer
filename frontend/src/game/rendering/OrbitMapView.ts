@@ -3,7 +3,7 @@ import { OrbitBackdrop, type OrbitVisualTimeline } from "./OrbitBackdrop";
 import { OrbitBalls, type PixelBallTemplate } from "./OrbitBalls";
 import { OrbitRoad } from "./OrbitRoad";
 import { createOrbitMapCamera } from "./OrbitMapCamera";
-import { pixelMapMetrics } from "./PixelDrawing";
+import { pixelArtSpec, pixelMapMetrics } from "./PixelDrawing";
 import { orbitPose, type OrbitTrack } from "../core/OrbitTrack";
 import type { OrbitTheme } from "./OrbitTheme";
 import type { OrbitFrame } from "../runtime/OrbitSession";
@@ -11,7 +11,7 @@ import type { OrbitFrame } from "../runtime/OrbitSession";
 type Point = { x: number; y: number };
 type Frame = OrbitFrame & { motion: boolean };
 export type GameVisualAssets = { ballTemplate: PixelBallTemplate };
-/** Projected frame shared by road and balls; all positions are relative to the background grid origin. */
+/** Road and balls share map-local coordinates. Add gridX/Y to get screen coordinates. */
 export type MapFrame = Frame & {
   width: number; height: number; grid: number; gridX: number; gridY: number;
   spacing: number; symbols: ReturnType<typeof pixelMapMetrics>; point: (point: Point) => Point; points: Point[];
@@ -58,9 +58,10 @@ export class OrbitMapView {
     this.drawing.setVisible(!this.pixel).setScale(this.pixel ? 1 / grid : 1);
     layer.setVisible(this.pixel);
     if (!this.pixel) return;
-    const columns = Math.ceil((width - gridX) / grid), rows = Math.ceil((height - gridY) / grid);
+    // One spare cell covers the moving origin without resizing textures during a pan.
+    const columns = Math.ceil(width / grid) + 1, rows = Math.ceil(height / grid) + 1;
     if (layer.width !== columns || layer.height !== rows) layer.resize(columns, rows);
-    layer.setPosition(gridX, gridY).setScale(grid);
+    layer.setPosition(Math.round(gridX), Math.round(gridY)).setScale(grid);
     layer.clear().draw(this.drawing).render();
   }
 
@@ -70,9 +71,19 @@ export class OrbitMapView {
     // Motion stops on the last hit. Scenery follows the held notes through their release.
     const ending = frame.snapshot.phase === "finishing" || frame.snapshot.phase === "completed";
     const sceneTime = ending ? frame.visualTimeMs : frame.timeMs;
-    const { grid, gridX, gridY } = this.backdrop.draw(this.track, sceneTime / frame.beatMs, frame.motion, width, height);
+    const sourceGrid = this.backdrop.draw(this.track, sceneTime / frame.beatMs, frame.motion, width, height);
+    // Low-resolution scenery should not enlarge the road pixels beyond the reference art.
+    // Integer scaling keeps nearest-neighbor texels the same width through the whole pan.
+    const reference = pixelArtSpec.background;
+    const referenceGrid = Math.max(width / reference.width, height / reference.height);
+    const grid = Math.max(1, Math.round(Math.min(sourceGrid, referenceGrid)));
     const camera = this.camera(frame.timeMs, frame.beatMs, width, height), spacing = camera.spacing;
-    const point = (p: Point) => ({ x: camera.x - gridX + p.x * spacing, y: camera.y - gridY + p.y * spacing });
+    // Keep the track origin on a texel center. Pan both road layers by the same
+    // remainder so edges, shadows and glyphs never resample independently.
+    const origin = (value: number) => this.pixel ? (Math.ceil(value / grid - .5) + .5) * grid : value;
+    const x = origin(camera.x), y = origin(camera.y);
+    const gridX = camera.x - x, gridY = camera.y - y;
+    const point = (p: Point) => ({ x: x + p.x * spacing, y: y + p.y * spacing });
     const pose = orbitPose(frame.timeMs, frame.beatMs, this.track, frame.snapshot.hits);
     const projected: MapFrame = {
       ...frame, width, height, grid, gridX, gridY, spacing, point, pose,

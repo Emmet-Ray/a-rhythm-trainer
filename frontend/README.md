@@ -93,6 +93,7 @@ npm run preview
 | 编辑保存与生成题目 | `editor-feedback.js`、`edit-generated-exercise.js`、`random-settings.js`、`time-signatures.js` |
 | 图片、流与发送确认 | `assistant-images.js`、`assistant-stream.js`、`assistant-confirmation.js` |
 | 游戏内容加载、关卡固定主题与背景时间线 | `game-content.js`、`rhythm-posters.js` |
+| 像素道路随镜头平移时的稳定性 | `orbit-road-motion.js` |
 | 游戏会话、判定、局部练习与结束清理 | `orbit-game.js`、`orbit-early-taps.js`、`orbit-range.js`、`orbit-preview.js` |
 | 游戏音乐短段挑战、全部关卡密集两小节混音峰值 | `orbit-music.js`、`practice-music.js` |
 | GS 多声部、扩展通道与实际发声 | `multipart-music.js`（短合成谱，不依赖本地曲目） |
