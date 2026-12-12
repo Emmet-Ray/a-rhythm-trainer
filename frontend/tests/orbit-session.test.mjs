@@ -93,6 +93,17 @@ test('active loading errors release ownership and permit retry; cancelled errors
   assert.equal(f.changes.at(-1).phase, 'count-in');
 });
 
+test('a clock stall during count-in does not discard a fresh first tap', async t => {
+  const game = fixture(t);
+  await game.start();
+  performance.now.mock.mockImplementation(() => game.context.currentTime * 1000 + 290);
+  game.advance(.5);
+  game.advance(4.11);
+  game.session.tap(performance.now() - 2);
+  assert.equal(game.changes.at(-1).hits, 1);
+  assert.equal(game.changes.at(-1).feedback, '准确');
+});
+
 test('background clock detects misses without a renderer and releases ownership exactly once', async t => {
   const f = fixture(t); await f.start(); f.advance(4.3);
   assert.equal(f.changes.at(-1).phase, 'failing');

@@ -91,10 +91,10 @@ export function createOrbitSession(options: Options) {
     // 提前命中末拍时，仍随音频时间走完入场圆弧，不能跳到未来的停止时间。
     return round && round.stoppedAtMs !== null ? Math.min(time, round.stoppedAtMs) : time;
   }
-  function tick() {
-    if (!round || !clock) return;
+  function tick(time: number | undefined) {
+    if (!round || time === undefined) return;
     if (context?.state !== "running") return;
-    const time = clock.readTimeMs(), previousHits = round.snapshot.hits;
+    const previousHits = round.snapshot.hits;
     round.advance(time);
     if (mode === "preview" && round.snapshot.hits > previousHits) {
       const index = round.snapshot.hits;
@@ -109,7 +109,7 @@ export function createOrbitSession(options: Options) {
   return {
     /** 推进至当前音频时间并读取完整帧；无画面时由后台定时器继续推进。 */
     readFrame(): OrbitFrame {
-      tick();
+      tick(clock?.readTimeMs());
       const time = currentTime();
       return { timeMs: time, beatMs: round?.beatMs ?? 1000, visualTimeMs: clock?.readTimeMs() ?? time,
         snapshot: published, hit: hitFlash, terminalAt: ending?.atMs ?? -Infinity };
@@ -150,7 +150,7 @@ export function createOrbitSession(options: Options) {
         }
         // 隐藏画面或浏览器暂停 RAF 时，仍按音频时钟推进判定和收尾。
         // 定时器不排程音乐，也不累计时间；后台节流后直接读取实际进度。
-        progressTimer = setInterval(tick, 50);
+        progressTimer = setInterval(() => tick(clock?.nowMs()), 50);
         publish(round.snapshot);
       } catch (error) {
         if (disposed || generation !== version) return;
