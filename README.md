@@ -14,21 +14,27 @@
 
 ![击拍结束后的逐拍反馈与本次结果](demo/images/tapping.png)
 
-### 把问题变成练习
+### AI 助手
 
 输入要求或上传乐谱图片，让 AI 助手讲解节奏、生成题目，并结合当前题目和练习表现继续交流。
 
 ![助手根据上传的谱面生成可试听、可练习的节奏题目](demo/images/assistant.png)
 
+### 节奏游戏
+
+https://github.com/user-attachments/assets/bd288207-790d-483d-8f31-b5c5e8899ce2
+
 ### [更多预览内容](demo/README.md)
 
 ## 核心功能
 
-- **看谱击拍**：试听谱面，按空格键击拍，查看准确度和逐拍判定反馈。自由调整 BPM，支持从指定音符或休止符开始练习。
-- **节奏听写**：聆听节奏并填写谱面，播放自己的答案，逐小节验证；支持单独播放和练习某个小节。
-- **选题与 AI 助手**：从预设、随机或自定义题目开始，也可以通过文字或乐谱图片让 AI 讲解节奏、生成练习。随机、AI 和自定义题目均可编辑并保存。
-- **练习记录**：保存击拍与听写结果，回看每道题的历史记录和单次练习详情；按时间与模式筛选，查看练习次数、练习天数及变化趋势。
-- **节奏游戏**：采用类似[《冰与火之舞》](https://store.steampowered.com/app/977950/A_Dance_of_Fire_and_Ice/)的单键双球玩法，支持观看示范、调整速度和指定练习范围。内置基础节奏关卡与 AI 原创曲目《微光》，支持自行修改和创建关卡。
+| 功能           | 可以怎样练                                                                           |
+| -------------- | ------------------------------------------------------------------------------------ |
+| 看谱击拍       | 从指定音符或休止符开始，练完查看准确度和每一拍的偏差。                               |
+| 节奏听写       | 听节奏、填谱面、回放答案，逐小节验证，单独重听没写对的小节。                         |
+| 选题与 AI 助手 | 从预设题库选题，或编辑并保存随机生成、AI 生成和自己编写的题目。                      |
+| 单键节奏游戏   | [《冰与火之舞》](https://store.steampowered.com/app/977950/A_Dance_of_Fire_and_Ice/) |
+| 练习记录       | 按时间和模式查看练习次数、天数及趋势，回看同一道题历次击拍或听写的结果。             |
 
 ## 快速开始
 
@@ -51,19 +57,19 @@ docker compose -f compose.dev.yaml up --build --watch
 
 打开 <http://localhost:8081> 即可使用。
 
-### 可选：配置 AI 助手
+### 配置 AI 助手（可选）
 
 在「设置 → 模型服务」中配置模型。目前支持 DeepSeek API Key 和 ChatGPT 订阅授权。
 
 ## 开发与扩展
 
-想在本地开发、整理题库或制作游戏关卡，可以从以下文档开始：
+### 制作自己的游戏关卡
 
-- [前端开发与部署](frontend/README.md)：本地启动、构建与浏览器验收
-- [后端运行与维护](backend/README.md)：模型配置、数据备份与接口联调
-- [架构说明](docs/ARCHITECTURE.md)：模块职责、状态归属与记录规则
-- [预设题库编辑与发布](content/README.md)：维护和校验预设练习
-- [游戏关卡制作](.agents/skills/create-rhythm-level/SKILL.md)：让你的Agent（Codex/Claude Code/...）使用关卡制作skill来制作关卡
+把乐谱图片、PDF 或 MIDI 交给 Codex 等编程助手，使用仓库里的[关卡制作技能](.agents/skills/create-rhythm-level/SKILL.md)制作关卡。
+
+### 开发文档
+
+[前端开发与部署](frontend/README.md) · [后端运行与维护](backend/README.md) · [架构说明](docs/ARCHITECTURE.md) · [预设题库编辑与发布](content/README.md)
 
 ## 技术栈
 
@@ -104,15 +110,12 @@ docker compose -f compose.dev.yaml up --build --watch
 - [ ] 检查UI/UX一致性
 - [ ] 为预设题目提供不同视图（目前都是文字）
 
-### 文档与demo
-
-- [ ] 梳理更新关卡制作skill
-- [ ] 更新demo：新音色库
+### 文档与演示
 
 ## 致谢
 
-- [GeneralUser GS](https://github.com/mrbumpy409/GeneralUser-GS)（GeneralUser GS License v2.0）：音色库
-- [claude pxl](https://github.com/crsolver/claude-pxl)（MIT）：像素美术工具与skill
+- [GeneralUser GS](https://github.com/mrbumpy409/GeneralUser-GS) 音色库（GeneralUser GS License v2.0）
+- [claude pxl](https://github.com/crsolver/claude-pxl) 像素美术工具与技能（MIT）
 
 ## 许可
 
