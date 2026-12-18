@@ -161,14 +161,22 @@ class ModelConnections:
         previous = self.credentials('deepseek')
         models = deepseek.list_models(key)
         self.update_credentials('deepseek', previous, {
-            'key': key, 'models': models, 'catalog_updated_at': time.time(),
-            'needs_authorization': False, 'generation': str(uuid4()),
+            'key': key, 
+            'models': models, 
+            'catalog_updated_at': time.time(),
+            'needs_authorization': False, 
+            'generation': str(uuid4()),
         })
         return self.public()
 
     def remove_deepseek_key(self):
         with self.edit() as state:
-            state['deepseek'].update(key='', models=[], needs_authorization=False, generation=str(uuid4()))
+            state['deepseek'].update(
+                key='', 
+                models=[], 
+                needs_authorization=False, 
+                generation=str(uuid4())
+            )
         return self.public()
 
     def begin_authorization(self, origin):

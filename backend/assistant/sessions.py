@@ -97,10 +97,15 @@ class ChatSession:
 
     async def checkpoint(self, turn: Turn):
         try:
-            await asyncio.to_thread(self.save, {
-                "type": "checkpoint", "user_id": turn.user_id, "status": self.last_run_status,
-                "messages": ModelMessagesTypeAdapter.dump_python(turn.messages, mode="json"),
-            })
+            await asyncio.to_thread(
+                self.save, 
+                {
+                    "type": "checkpoint", 
+                    "user_id": turn.user_id, 
+                    "status": self.last_run_status,
+                    "messages": ModelMessagesTypeAdapter.dump_python(turn.messages, mode="json"),
+                }
+            )
         except SessionStorageError:
             self.last_run_status = "failed"
             raise
@@ -131,11 +136,23 @@ class ChatSession:
         turn = Turn(message_id, text, page_context.model_copy(deep=True) if page_context else None, images=list(images or []))
         history = [message for previous in self.turns for message in [previous.user_message(), *previous.messages]]
         history.append(turn.user_message())
-        agent = Agent(model, instructions=assistant_instructions(), tools=create_tools(), retries=2,
-                      model_settings={"parallel_tool_calls": False,
-                                      "openai_store": False, "openai_send_reasoning_ids": True})
-        adapter = VercelAIAdapter(agent, run_input=SubmitMessage(id=self.id, messages=[]), sdk_version=7,
-                                 server_message_id=turn.assistant_id)
+        agent = Agent(
+            model, 
+            instructions=assistant_instructions(), 
+            tools=create_tools(), 
+            retries=2,
+            model_settings={
+                    "parallel_tool_calls": False,
+                    "openai_store": False, 
+                    "openai_send_reasoning_ids": True
+                }
+        )
+        adapter = VercelAIAdapter(
+            agent, 
+            run_input=SubmitMessage(id=self.id, messages=[]), 
+            sdk_version=7,
+            server_message_id=turn.assistant_id
+        )
 
         with self._save_lock:
             if self.deleted:
@@ -147,11 +164,22 @@ class ChatSession:
             self.is_running = True
             self._pending_images = bool(images)
         interrupted = False
-        write = asyncio.create_task(asyncio.to_thread(self.save, {"type": "turn_started", "turn": {
-                "user_id": turn.user_id, "text": text, "images": [image.model_dump() for image in turn.images],
-                "page_context": page_context.model_dump() if page_context else None,
-                "assistant_id": turn.assistant_id, "created_at": turn.created_at,
-            }}))
+        write = asyncio.create_task(
+            asyncio.to_thread(
+                self.save, 
+                {
+                    "type": "turn_started", 
+                    "turn": {
+                        "user_id": turn.user_id, 
+                        "text": text, 
+                        "images": [image.model_dump() for image in turn.images],
+                        "page_context": page_context.model_dump() if page_context else None,
+                        "assistant_id": turn.assistant_id, 
+                        "created_at": turn.created_at,
+                    }
+                }
+            )
+        )
         try:
             try:
                 await asyncio.shield(write)
@@ -182,10 +210,13 @@ class ChatSession:
             with capture_run_messages() as captured:
                 try:
                     async with asyncio.timeout(120):
-                        async with aclosing(adapter.run_stream_native(
-                            message_history=build_agent_messages(history), run_id=turn.assistant_id,
-                            usage_limits=UsageLimits(request_limit=9, tool_calls_limit=8),
-                        )) as events:
+                        async with aclosing(
+                            adapter.run_stream_native(
+                                message_history=build_agent_messages(history), 
+                                run_id=turn.assistant_id,
+                                usage_limits=UsageLimits(request_limit=9, tool_calls_limit=8),
+                            )
+                        ) as events:
                             async for event in events:
                                 # 已完成步骤即时保留，后续模型失败或断连也不会丢失工具结果。
                                 if isinstance(event, FunctionToolResultEvent):
@@ -228,10 +259,16 @@ class ChatSession:
                 # 推理仅在模型历史中回传；浏览器只消费文字和业务工具结果。
                 async def visible():
                     nonlocal released
-                    yield DataChunk(type="data-turn-accepted", transient=True, data={
-                        "user_id": turn.user_id, "created_at": turn.created_at,
-                        "title": self.title, "updated_at": self.updated_at,
-                    })
+                    yield DataChunk(
+                        type="data-turn-accepted",
+                        transient=True, 
+                        data={
+                            "user_id": turn.user_id, 
+                            "created_at": turn.created_at,
+                            "title": self.title, 
+                            "updated_at": self.updated_at,
+                        }
+                    )
                     finish = None
                     async for chunk in stream:
                         if chunk.type == "start":
@@ -245,10 +282,16 @@ class ChatSession:
                     if self.last_run_status == "completed":
                         self.is_running = False
                         released = True
-                        yield DataChunk(type="data-turn-completed", transient=True, data={
-                            "user_id": turn.user_id, "assistant_id": turn.assistant_id,
-                            "title": self.title, "updated_at": self.updated_at,
-                        })
+                        yield DataChunk(
+                            type="data-turn-completed", 
+                            transient=True, 
+                            data={
+                                "user_id": turn.user_id, 
+                                "assistant_id": turn.assistant_id,
+                                "title": self.title, 
+                                "updated_at": self.updated_at,
+                            }
+                        )
                     if finish is not None:
                         yield finish
                 yield adapter.streaming_response(visible())

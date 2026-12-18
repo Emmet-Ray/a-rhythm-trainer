@@ -63,9 +63,11 @@ def public_model_error(error: Exception) -> str:
         return "本次输出达到模型上限，未能完成。可以缩小谱面范围后重试"
     status = getattr(error, "status_code", None)
     if isinstance(error, (ModelHTTPError, OpenAIError)):
-        return {401: "模型凭证无效，请在设置 → 模型服务中更新 API Key 或重新授权",
-                402: "模型额度不足，请检查当前服务的额度",
-                429: "模型请求受限，请稍后重试或检查当前服务的额度"}.get(status, "模型服务请求失败，请稍后重试。")
+        return {
+            401: "模型凭证无效，请在设置 → 模型服务中更新 API Key 或重新授权",
+            402: "模型额度不足，请检查当前服务的额度",
+            429: "模型请求受限，请稍后重试或检查当前服务的额度"
+        }.get(status, "模型服务请求失败，请稍后重试。")
     if isinstance(error, TimeoutError):
         return "助手运行超时，请稍后继续。"
     if isinstance(error, UsageLimitExceeded):
