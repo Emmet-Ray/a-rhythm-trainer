@@ -221,17 +221,25 @@
 .preset-question-heading { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 24px; padding: 4px 0 20px; flex-shrink: 0; }
 .preset-library .preset-question-heading h2 { flex: 1 1 280px; margin: 0; }
 .preset-library .preset-question-heading .topic-modes { flex: 0 0 auto; margin: 0; }
-.preset-browser { display: grid; grid-template-columns: clamp(var(--site-sidebar-width), 30%, 280px) minmax(0, 1fr); gap: var(--site-column-gap); align-items: start; }
+.preset-browser {
+  --preset-questions-width: 720px;
+  --preset-topics-min: clamp(var(--site-sidebar-width), 30%, 280px);
+  display: grid;
+  /* 题目列表达到原有宽度后，再把余量分给主题栏。 */
+  grid-template-columns: clamp(var(--preset-topics-min), 100% - var(--site-column-gap) - var(--preset-questions-width), 392px) minmax(0, 1fr);
+  gap: var(--site-column-gap);
+  align-items: start;
+}
 .preset-topics { display: grid; gap: 4px; border-right: 1px solid var(--ds-line); padding-right: 20px; }
 .preset-library .preset-topics button { display: flex; align-items: baseline; gap: 12px; text-align: left; min-height: 48px; padding: 12px; border: 0; box-shadow: none; background: transparent; color: var(--ds-muted); font-size: 16px; font-weight: 550; line-height: 1.5; }
 .preset-library .preset-topics button > span:first-child { flex-shrink: 0; font-size: 13px; font-variant-numeric: tabular-nums; }
 .preset-library .preset-topics button:hover:not(:disabled) { background: var(--ds-hover); color: var(--ds-ink); }
-.preset-library .preset-topics button[aria-current], .preset-library .preset-topics button[aria-current]:hover:not(:disabled) { background: var(--ds-hover); color: var(--ds-ink); font-weight: 650; }
+.preset-library .preset-topics button[aria-current], .preset-library .preset-topics button[aria-current]:hover:not(:disabled) { background: var(--ds-tint); color: var(--ds-primary); font-weight: 650; }
 .preset-library .preset-topics button:active { transform: none; }
 .preset-topic-count { flex: 0 0 30px; margin-left: auto; text-align: right; font-size: 13px; font-variant-numeric: tabular-nums; color: var(--ds-muted); }
 .preset-topic-count .ui-icon { color: var(--ds-success); stroke-width: 2.5; }
 .preset-topic-select { display: none; }
-.preset-questions { min-width: 0; width: 100%; max-width: 720px; }
+.preset-questions { min-width: 0; width: 100%; max-width: var(--preset-questions-width); }
 @media (min-width: 761px) {
   .site-shell:has(.preset-library) { height: 100dvh; min-height: 0; overflow: hidden; }
   .site-shell:has(.preset-library) { display: flex; flex-direction: column; }
@@ -1087,7 +1095,7 @@
 @media (hover: none) { .assistant-history--sidebar .assistant-history-actions { visibility: visible; } }
 
 /* 浏览页和工作区共用左侧基准，仅按内容类型限制宽度。 */
-.site-shell main:has(> :is(.preset-library, .settings-page, .practice-records-page, .custom-library)) { max-width: calc(1040px + 2 * var(--site-gutter)); }
+.site-shell main:has(> :is(.settings-page, .practice-records-page, .custom-library)) { max-width: calc(1040px + 2 * var(--site-gutter)); }
 .site-shell main:has(> .about-page) { max-width: calc(720px + 2 * var(--site-gutter)); }
 .practice-records-page, .custom-library { width: 100%; max-width: none; }
 .design-system .library-mode-switch { width: fit-content; margin-bottom: 24px; }
