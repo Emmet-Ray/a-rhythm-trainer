@@ -23,8 +23,33 @@ async page => {
     return route.fulfill({ json });
   });
   await page.setViewportSize({ width: 1440, height: 1000 });
-  await page.goto(origin + '/custom/tapping/range');
   const event = (measure, index) => page.getByRole('button', { name: `第 ${measure} 小节第 ${index} 个符号，设为练习起点`, exact: true });
+  // 第一拍是三连音。检查实际叠加后的透明度，避免连梁和子符干重复置灰。
+  await page.goto(origin + '/preset/eighth-triplets-02');
+  const tripletOpacity = () => page.locator('.rhythm-score svg').evaluate(svg => {
+    const opacity = element => {
+      let value = 1;
+      for (; element !== svg; element = element.parentElement) value *= Number(getComputedStyle(element).opacity);
+      return value;
+    };
+    const beam = svg.querySelector('.vf-beam');
+    return [beam, svg.querySelector('.vf-tuplet'), ...beam.querySelectorAll('.vf-stem')].map(opacity).join(',');
+  });
+  await event(1, 4).click();
+  check(await tripletOpacity() === '0.35,0.35,0.35,0.35,0.35', '整组三连音未统一置灰');
+  await event(1, 2).click();
+  check(await tripletOpacity() === '1,1,0.35,1,1', '组内起点应只淡化之前的符干');
+  await event(1, 1).click();
+  check(await tripletOpacity() === '1,1,1,1,1', '重置起点后仍有残留置灰');
+  await page.getByRole('button', { name: '试听', exact: true }).click();
+  await page.waitForFunction(() => {
+    const svg = document.querySelector('.rhythm-score svg');
+    const head = getComputedStyle(svg.querySelector('.vf-notehead')).fill;
+    return head !== getComputedStyle(svg.querySelector('.vf-beam')).fill
+      && head === getComputedStyle(svg.querySelector('.vf-beam .vf-stem path')).stroke;
+  }, null, { timeout: 8000 });
+  await page.getByRole('button', { name: '停止', exact: true }).click();
+  await page.goto(origin + '/custom/tapping/range');
   const selected = () => page.locator('.score-event-select[aria-pressed="true"]');
   await event(1, 1).waitFor();
   check(await page.getByRole('checkbox', { name: '只练习当前小节' }).count() === 0, '仍保留小节范围开关');

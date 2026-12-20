@@ -158,9 +158,23 @@ function RhythmScore({
 
   useLayoutEffect(() => {
     const notes = renderedRef.current?.notes ?? [];
+    const start = selection?.startEventIndex ?? 0;
+    const startBeam = notes[start]?.getBeam();
     notes.forEach((note, index) => {
+      const opacity = index < start ? "0.35" : "1";
       const element = note.getSVGElement();
-      if (element) element.style.opacity = index < (selection?.startEventIndex ?? 0) ? "0.35" : "1";
+      if (element) element.style.opacity = opacity;
+
+      // 连梁和三连音标记独立绘制，共用部分跟随组内最后一音。
+      const beam = note.getBeam();
+      for (const group of [beam, note.getTuplet()]) {
+        if (group?.getNotes().at(-1) !== note) continue;
+        const shared = group.getSVGElement();
+        if (shared) shared.style.opacity = opacity;
+      }
+      // 连梁内的符干由 Beam 绘制。仅起点所在组逐根置灰，其余组继承梁的透明度。
+      const stem = beam && note.getStem()?.getSVGElement();
+      if (stem) stem.style.opacity = beam === startBeam ? opacity : "1";
     });
   }, [selection?.startEventIndex, containerWidth, measures, timeSignature, scoreLayout]);
 
@@ -201,7 +215,10 @@ function RhythmScore({
     const rendered = renderedRef.current;
     if (!rendered) return;
     const { context, eventPositions } = rendered;
-    const activeNote = activeEventIndex === null ? undefined : rendered.notes[activeEventIndex]?.getSVGElement();
+    const note = activeEventIndex === null ? undefined : rendered.notes[activeEventIndex];
+    const activeNote = note?.getSVGElement();
+    const activeStem = note?.getBeam() && note.getStem()?.getSVGElement();
+    if (activeStem) activeStem.style.color = ACTIVE_NOTE_COLOR;
     if (activeNote) {
       activeNote.style.fill = ACTIVE_NOTE_COLOR;
       activeNote.style.stroke = ACTIVE_NOTE_COLOR;
@@ -228,6 +245,7 @@ function RhythmScore({
       activeNote?.style.removeProperty("fill");
       activeNote?.style.removeProperty("stroke");
       activeNote?.style.removeProperty("color");
+      activeStem?.style.removeProperty("color");
     };
   }, [containerWidth, measures, timeSignature.beats, timeSignature.beatType, activeEventIndex, timeline, timingEvents]);
 
