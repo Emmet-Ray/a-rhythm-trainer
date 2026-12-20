@@ -22,6 +22,23 @@ async page => {
     }
     return route.fulfill({ json });
   });
+  await page.setViewportSize({ width: 1710, height: 985 });
+  await page.goto(origin + '/preset/sixteenth-notes-05');
+  const hint = page.locator('.score-scroll-hint');
+  await hint.getByText('第 1–2 小节', { exact: true }).waitFor();
+  const longScore = page.getByRole('region', { name: '节奏乐谱' });
+  await longScore.evaluate(el => { el.scrollTop = el.clientHeight / 2; });
+  await hint.getByText('第 2–3 小节', { exact: true }).waitFor();
+  await longScore.evaluate(el => { el.scrollTop = el.scrollHeight; });
+  await hint.waitFor({ state: 'hidden' });
+  await longScore.evaluate(el => { el.scrollTop = 0; });
+  await hint.waitFor();
+  await page.getByRole('button', { name: '试听', exact: true }).click();
+  const stop = page.getByRole('button', { name: '停止', exact: true });
+  await stop.waitFor();
+  check(!await hint.isVisible(), '试听中仍显示滚动提示');
+  await stop.click();
+  await hint.waitFor();
   await page.setViewportSize({ width: 1440, height: 1000 });
   const event = (measure, index) => page.getByRole('button', { name: `第 ${measure} 小节第 ${index} 个符号，设为练习起点`, exact: true });
   // 第一拍是三连音。检查实际叠加后的透明度，避免连梁和子符干重复置灰。

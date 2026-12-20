@@ -131,6 +131,18 @@ export function getScoreViewportHeight(layout: ScoreLayout, availableHeight: num
   return Math.min(layout.height * layout.scale, visibleRows * rowHeight);
 }
 
+/** 窗口容纳整行。手动滚动停在两行之间时，按露出面积较大的行报告小节号（从 1 开始）。 */
+export function getScoreScrollHint(layout: ScoreLayout, scrollTop: number, viewportHeight: number) {
+  const total = layout.measures.length;
+  if (!total || viewportHeight <= 0 || layout.height * layout.scale <= viewportHeight + 0.5) return null;
+  const rowHeight = ROW_HEIGHT * layout.scale;
+  const perRow = layout.measures.findIndex((measure, index) => index > 0 && measure.isRowStart);
+  if (perRow < 1) return null;
+  const first = Math.round(Math.max(0, scrollTop) / rowHeight) * perRow + 1;
+  const last = first - 1 + Math.round(viewportHeight / rowHeight) * perRow;
+  return last < total ? { first, last, total } : null;
+}
+
 /** 从时钟定位的事件（含休止符）选择谱行，不读取敲击结果。
  * 两行窗口优先保留当前行与下一行；仅在需要换行时返回新的滚动位置。
  * 返回值为显示像素，与 SVG 的逻辑坐标隔离；末尾不滚出空白区域。

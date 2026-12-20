@@ -6,6 +6,7 @@ import {
   StaveNote,
   type RenderContext,
 } from "vexflow";
+import { ArrowDown } from "lucide-react";
 
 import type { RhythmExercise } from "../RhythmModel";
 import { drawMeasureTie, createRhythmStave, getRhythmLineY, prepareRhythmMeasure } from "./RhythmNotation";
@@ -15,6 +16,7 @@ import {
   createPracticeScoreLayout,
   createTimingFeedbackLayout,
   getScoreViewportHeight,
+  getScoreScrollHint,
   getScoreEventBounds,
   getScoreFollowTop,
   timingOffsetToScorePosition,
@@ -72,6 +74,9 @@ function RhythmScore({
   const { measures, timeSignature } = exercise;
   const minimumWidth = useMemo(() => containerWidth === 0 ? 320 : Math.max(320, ...measures.map(measure => prepareRhythmMeasure(measure.elements, timeSignature.beatType).minimumWidth)), [measures, containerWidth, timeSignature.beatType]);
   const scoreLayout = useMemo(() => createPracticeScoreLayout(measures.length, containerWidth, minimumWidth), [measures.length, containerWidth, minimumWidth]);
+  const viewportHeight = getScoreViewportHeight(scoreLayout, windowHeight - PAGE_CHROME_HEIGHT);
+  const [scrollTop, setScrollTop] = useState(0);
+  const hint = playback || selection?.disabled ? null : getScoreScrollHint(scoreLayout, scrollTop, viewportHeight);
   const [eventBounds, setEventBounds] = useState<ReturnType<typeof getScoreEventBounds>>([]);
   const pointerOrigin = useRef<{ x: number; y: number; moved: boolean } | null>(null);
 
@@ -182,11 +187,10 @@ function RhythmScore({
   // 可视高度改变只改变裁剪窗口，不能重建谱面或影响音频时间线。
   useLayoutEffect(() => {
     const viewport = viewportRef.current;
-    const rendered = renderedRef.current;
-    if (!viewport || !rendered) return;
-    viewport.style.height = `${getScoreViewportHeight(rendered.layout, windowHeight - PAGE_CHROME_HEIGHT)}px`;
+    if (!viewport) return;
+    viewport.style.height = `${viewportHeight}px`;
     automaticScrollTop.current = viewport.scrollTop;
-  }, [containerWidth, windowHeight, measures, timeSignature.beats, timeSignature.beatType]);
+  }, [scoreLayout, viewportHeight]);
 
   useLayoutEffect(() => {
     if (roundId !== null) {
@@ -263,6 +267,7 @@ function RhythmScore({
           onScroll={event => {
             // 也覆盖原生滚动条拖动；自身的按行滚动不能被误认成用户操作。
             const top = event.currentTarget.scrollTop;
+            setScrollTop(top);
             if (Math.abs(top - automaticScrollTop.current) > 1) pauseFollow();
             automaticScrollTop.current = top;
           }}
@@ -294,6 +299,11 @@ function RhythmScore({
         {overlay && <div className="rhythm-score-overlay">{overlay}</div>}
       </div>
       <div className="score-follow-controls">
+        {hint && <span className="score-scroll-hint">
+          <span>第 {hint.first === hint.last ? hint.first : `${hint.first}–${hint.last}`} 小节</span>
+          <span>共 {hint.total} 小节</span>
+          <span><ArrowDown className="ui-icon" aria-hidden="true" /> 向下滚动</span>
+        </span>}
         {followPaused && <button type="button" onClick={event => {
           event.currentTarget.blur();
           setPausedRound(null);

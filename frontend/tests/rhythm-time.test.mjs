@@ -753,6 +753,18 @@ test("谱面窗口按实际倍率容纳完整的一至两行，短谱不撑出�
   assert.equal(scoreLayout.getScoreViewportHeight(scoreLayout.createScoreLayout(0, 760), 2000), 0);
 });
 
+test("长谱按可见行提示小节范围，短谱和已经看到末行的谱不提示", () => {
+  const layout = scoreLayout.createScoreLayout(7, 1140, 320, 1.5);
+  const hint = top => scoreLayout.getScoreScrollHint(layout, top, 450);
+  assert.deepEqual(hint(0), { first: 1, last: 4, total: 7 });
+  assert.deepEqual(hint(220), { first: 3, last: 6, total: 7 });
+  assert.equal(hint(450), null);
+  assert.equal(scoreLayout.getScoreScrollHint(scoreLayout.createScoreLayout(2, 760), 0, 150), null);
+  const dense = scoreLayout.createScoreLayout(6, 1440, 510, 1.6);
+  assert.deepEqual(scoreLayout.getScoreScrollHint(dense, 240, 240), { first: 2, last: 2, total: 6 });
+  assert.equal(scoreLayout.getScoreScrollHint(dense, 960, 480), null);
+});
+
 test("两行跟随在换行时保留下一行，同一行内不移动，末行不滚出空白", () => {
   const exercise = { timeSignature: { beats: 4, beatType: 4 }, measures:
     Array.from({ length: 6 }, () => ({ elements: [{ kind: "note", noteValue: "whole" }] })) };

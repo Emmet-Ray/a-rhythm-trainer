@@ -131,7 +131,7 @@
 .orbit-level-group--rhythm .orbit-level-link { container: rhythm-card / inline-size; height: 100%; display: flex; flex-direction: column; align-items: stretch; gap: 0; padding: 0; border: 1px solid var(--ds-line); border-radius: 12px; overflow: hidden; }
 .orbit-rhythm-paper { position: relative; display: grid; place-items: center; height: 112px; background: #f3eee2; border-bottom: 1px solid var(--ds-line); }
 .orbit-rhythm-paper canvas { display: block; height: 90px; width: auto; image-rendering: pixelated; }
-.orbit-level-group--rhythm .orbit-rhythm-paper .orbit-level-number { position: absolute; top: 8px; left: 12px; font-size: 12px; color: #8a8270; }
+.orbit-level-group--rhythm .orbit-rhythm-paper .orbit-level-number { position: absolute; top: 8px; left: 12px; font-size: 12px; color: #6b6455; }
 @container rhythm-card (max-width: 413px) {
   .orbit-rhythm-paper canvas[data-wide] { height: 60px; }
 }
@@ -143,7 +143,6 @@
   .orbit-rhythm-paper canvas { height: 30px; }
 }
 :root[data-color-mode="dark"] .orbit-rhythm-paper { background: #d8d1bf; }
-:root[data-color-mode="dark"] .orbit-level-group--rhythm .orbit-rhythm-paper .orbit-level-number { color: #6b6455; }
 .orbit-level-group--rhythm .orbit-level-description { padding: 14px 16px; text-align: center; }
 .orbit-level-group--rhythm h3 { font-size: 17px; font-weight: 650; line-height: 1.4; margin-bottom: 4px; }
 .orbit-level-group--rhythm .orbit-level-number { font-size: 13px; font-weight: 400; flex-shrink: 0; }

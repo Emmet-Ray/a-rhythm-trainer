@@ -37,6 +37,8 @@ async page => {
   check(/练习 2 次.*通过 1 次.*今天.*再次练习/.test(await rows.first().textContent()), '通过后失误仍保留成绩');
   check(/练习中.*继续练习/.test(await rows.nth(1).textContent()), '已尝试未通过');
   check(/未练习.*开始练习/.test(await rows.nth(2).textContent()), '未练习');
+  const statusLefts = await rows.locator('.preset-status').evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().left));
+  check(Math.max(...statusLefts) - Math.min(...statusLefts) < 1, '桌面题目状态未对齐');
   check((await topics.first().textContent()).includes('1/' + await rows.count()), '按题累计');
   await topics.last().click();
   await rows.last().getByText('已通过').waitFor();

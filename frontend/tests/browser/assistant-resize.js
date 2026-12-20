@@ -49,7 +49,7 @@ async page => {
     const box = await separator.boundingBox();
     await page.mouse.move(box.x + box.width / 2, 200);
     await page.mouse.down();
-    await page.mouse.move(box.x + delta, 200, { steps: 10 });
+    await page.mouse.move(box.x + box.width / 2 + delta, 200, { steps: 10 });
     await page.mouse.up();
   };
   await drag(-120);
@@ -64,6 +64,7 @@ async page => {
   await separator.waitFor({ state: 'hidden' });
   if (await separator.isVisible()) throw new Error('closed separator visible');
   near(await page.locator('#page').evaluate(element => element.getBoundingClientRect().width), 1364, 'closed page expands');
+  await page.setViewportSize({ width: 1710, height: 985 });
   await open.click();
   near(await width(), resized, 'reopened width');
   await page.getByRole('link', { name: '节奏助手', exact: true }).click();
@@ -74,9 +75,24 @@ async page => {
   await page.getByRole('link', { name: '练习', exact: true }).click();
   await page.locator('.practice-hub').waitFor();
   await page.getByRole('link', { name: '随机练习 按拍号与范围生成新题', exact: true }).click();
-  await page.getByRole('heading', { name: '随机练习', exact: true }).waitFor();
+  const title = page.getByRole('heading', { name: '随机练习', exact: true });
+  await title.waitFor();
   await checkDraft();
   near(await width(), resized, 'route width');
+  const checkTitle = async () => {
+    if (await title.evaluate(el => el.clientWidth === 0 || el.clientHeight > parseFloat(getComputedStyle(el).lineHeight) + 1)) {
+      throw Error('随机练习题名未保持单行');
+    }
+  };
+  await checkTitle();
+  await drag(resized - 880);
+  near(await width(), 880, 'wide assistant');
+  await checkTitle();
+  const narrowTitle = await title.boundingBox();
+  const actions = await page.getByRole('button', { name: '换一题', exact: true }).boundingBox();
+  if (actions.y < narrowTitle.y + narrowTitle.height) throw Error('题目操作未换行');
+  await drag(880 - resized);
+  await checkDraft();
   await page.setViewportSize({ width: 800, height: 900 });
   await page.waitForFunction(() => !!document.querySelector('.assistant-panel:modal'));
   if (await separator.isVisible()) throw new Error('modal separator visible');

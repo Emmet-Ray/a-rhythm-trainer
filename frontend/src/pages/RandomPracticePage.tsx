@@ -187,17 +187,18 @@ function RandomExerciseWorkspace({ mode }: { mode: RandomGenerationConfig["mode"
           origin={{ source: "random", exerciseId: generated.id, title: "随机练习" }} onBusyChange={setBusy} onEditingChange={setEditing}>
           {view => <>
             <div className="design-system practice-page">
-              <PracticeHeading backTo={view.editing ? undefined : "/practice"} backLabel="返回练习" title={view.title} history={view.editing ? undefined : view.history}>
-                {!view.editing && <>
-                  <div className="topic-modes workspace-mode-switch" role="group" aria-label="训练方式">
+              <PracticeHeading backTo={view.editing ? undefined : "/practice"} backLabel="返回练习" title={view.title}
+                history={view.editing ? undefined : view.history}
+                modeSwitch={!view.editing && (
+                  <div className="workspace-mode-switch" role="group" aria-label="训练方式">
                     {randomModes.map(item => <button key={item.id} type="button" aria-pressed={mode === item.id}
                       disabled={busy} onClick={() => { if (mode !== item.id) navigate(`/random/${item.id}`); }}>{item.label}</button>)}
                   </div>
-                  <div className="practice-question-actions text-actions">
-                    <button type="button" title={`换一题（${practiceShortcuts.next.key}）`} aria-keyshortcuts={practiceShortcuts.next.key} disabled={busy || config.materials.length === 0} onClick={generate}><RefreshCw className="ui-icon" aria-hidden="true" focusable="false" />换一题</button>
-                    <button ref={settingsButtonRef} type="button" disabled={busy} aria-haspopup="dialog" onClick={() => setSettingsOpen(true)}><SlidersHorizontal className="ui-icon" aria-hidden="true" focusable="false" />生成设置</button>
-                  </div>
-                </>}
+                )}>
+                {!view.editing && <div className="practice-question-actions text-actions">
+                  <button type="button" title={`换一题（${practiceShortcuts.next.key}）`} aria-keyshortcuts={practiceShortcuts.next.key} disabled={busy || config.materials.length === 0} onClick={generate}><RefreshCw className="ui-icon" aria-hidden="true" focusable="false" />换一题</button>
+                  <button ref={settingsButtonRef} type="button" disabled={busy} aria-haspopup="dialog" onClick={() => setSettingsOpen(true)}><SlidersHorizontal className="ui-icon" aria-hidden="true" focusable="false" />生成设置</button>
+                </div>}
                 {view.editAction}
               </PracticeHeading>
             </div>

@@ -239,7 +239,7 @@
 .preset-topic-count { flex: 0 0 30px; margin-left: auto; text-align: right; font-size: 13px; font-variant-numeric: tabular-nums; color: var(--ds-muted); }
 .preset-topic-count .ui-icon { color: var(--ds-success); stroke-width: 2.5; }
 .preset-topic-select { display: none; }
-.preset-questions { min-width: 0; width: 100%; max-width: var(--preset-questions-width); }
+.preset-questions { container: preset-questions / inline-size; min-width: 0; width: 100%; max-width: var(--preset-questions-width); }
 @media (min-width: 761px) {
   .site-shell:has(.preset-library) { height: 100dvh; min-height: 0; overflow: hidden; }
   .site-shell:has(.preset-library) { display: flex; flex-direction: column; }
@@ -288,7 +288,19 @@
 .design-system .navigation-list a.question-link:active { background: var(--ds-hover); transform: none; box-shadow: none; }
 .design-system .navigation-list a.question-link:focus-visible:where(:not([data-pointer-focus])) { outline: 2px solid var(--ds-primary); outline-offset: -2px; }
 .preset-library .question-link h3 { font-size: var(--ds-text); font-weight: 750; overflow-wrap: anywhere; }
-.preset-library .question-action { font-weight: 750; color: var(--ds-primary); font-size: var(--ds-text-sm); }
+.preset-library .question-action { font-weight: 500; color: var(--ds-muted); font-size: var(--ds-text-sm); }
+.preset-library .question-action .ui-icon,
+.preset-library .question-link:is(:hover, :focus-visible) .question-action { color: var(--ds-primary); }
+.preset-library .question-link:has([data-status="练习中"]) .question-action { color: var(--ds-primary); font-weight: 750; }
+/* 分栏后列表变窄时，状态回到题名旁边，给长题名及练习统计留出宽度。 */
+@container preset-questions (min-width: 480px) {
+  .preset-library .navigation-list a.question-link { gap: 36px; }
+  .preset-library .question-copy { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 12px; }
+  .preset-question-title { display: contents; }
+  .preset-status { grid-column: 2; grid-row: 1 / 3; }
+  .preset-status[data-status="未练习"] { background: transparent; font-weight: 500; }
+  .preset-stats { grid-column: 1; }
+}
 .preset-library .empty-questions { padding: var(--ds-space-6) var(--ds-space-4); color: var(--ds-muted); }
 
 /* 随机配置：多选保留原生语义，平面选中状态与按压操作区分。 */
@@ -373,10 +385,18 @@
 /* 加载提示使用模式切换下方的间距，不额外撑高列表。 */
 .custom-catalog > .async-status { position: absolute; bottom: 100%; left: 0; right: 0; }
 .practice-page h1 { overflow-wrap: anywhere; }
-.practice-titlebar { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; min-height: 49px; gap: 12px 24px; margin: 0 0 var(--site-heading-gap); }
+.practice-titlebar { container: practice-titlebar / inline-size; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; min-height: 49px; gap: 12px 24px; margin: 0 0 var(--site-heading-gap); }
 .practice-titlebar .practice-return { grid-column: 1 / -1; justify-self: start; display: inline-flex; align-items: center; min-height: 44px; font-size: 18px; font-weight: 650; color: var(--ds-muted); flex: 0 0 auto; }
 .practice-titlebar h1 { flex: 0 1 auto; min-width: 0; max-width: 100%; margin: 0; overflow-wrap: anywhere; }
 .practice-heading-identity { min-height: 52px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; min-width: 0; }
+.practice-heading-identity:has(.workspace-mode-switch) { column-gap: 36px; }
+.workspace-mode-switch { display: flex; gap: 16px; }
+.design-system .workspace-mode-switch button { min-height: 44px; padding: 8px 10px; border: 0; border-bottom: 3px solid transparent; border-radius: 0; background: transparent; box-shadow: none; color: var(--ds-muted); font-size: 15px; }
+.design-system .workspace-mode-switch button:hover:not(:disabled) { background: var(--ds-hover); color: var(--ds-ink); border-bottom-color: var(--ds-line); }
+.design-system .workspace-mode-switch button[aria-pressed="true"],
+.design-system .workspace-mode-switch button[aria-pressed="true"]:hover:not(:disabled) { color: var(--ds-ink); border-bottom-color: var(--ds-primary); }
+.design-system .workspace-mode-switch button:active:not(:disabled) { transform: none; }
+.design-system .workspace-mode-switch button:disabled { opacity: .65; }
 .practice-achievement { display: inline-flex; align-items: center; gap: 6px; color: var(--ds-success); font-size: var(--ds-text-sm); white-space: nowrap; }
 .practice-heading-actions { margin-left: auto; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
 .practice-question-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
@@ -397,8 +417,10 @@
 .practice-shortcuts-panel dl > div { display: flex; align-items: center; justify-content: space-between; gap: 24px; min-height: 36px; }
 .practice-shortcuts-panel dd { margin: 0; }
 .practice-shortcuts-panel kbd { display: inline-block; min-width: 28px; padding: 2px 6px; border: 1px solid var(--ds-line); border-radius: 4px; background: var(--ds-subtle); font: inherit; font-size: 13px; text-align: center; }
-@media (max-width: 700px) {
-  .practice-heading-actions { grid-column: 1 / -1; margin-left: 0; width: 100%; justify-content: space-between; }
+@container practice-titlebar (max-width: 880px) {
+  .practice-heading-identity, .practice-heading-actions { grid-column: 1 / -1; }
+  .practice-heading-actions { margin-left: 0; width: 100%; column-gap: 8px; }
+  .practice-heading-actions > .exercise-history:not(:first-child) { padding-left: 8px; }
 }
 .custom-status > p { margin: var(--ds-space-4) 0; color: var(--ds-muted); }
 .custom-status > a:not(.back-link) { display: inline-flex; align-items: center; min-height: 44px; color: var(--ds-primary); font-weight: 650; }
@@ -601,6 +623,7 @@
 .dictation-playbar { flex: 1 1 auto; min-width: 0; }
 .rhythm-score-viewport { width: 100%; min-width: 0; overflow-y: auto; overflow-x: hidden; scrollbar-gutter: stable; overscroll-behavior-y: contain; overflow-anchor: none; }
 .score-follow-controls { display: flex; justify-content: flex-end; min-height: 36px; }
+.score-scroll-hint { display: flex; align-items: center; gap: 16px; font-size: var(--ds-text-sm); color: var(--ds-muted); font-variant-numeric: tabular-nums; }
 .design-system .score-follow-controls button { min-height: 32px; padding: 2px 10px; font-size: var(--ds-text-sm); box-shadow: none; transform: none; }
 .practice-body > .practice-settings { grid-area: settings; min-width: 0; margin: 0; padding: var(--ds-space-4) var(--ds-space-8); border: 0; border-bottom: 1px solid var(--ds-line); background: var(--ds-input); }
 @media (min-width: 1200px) {
@@ -1099,7 +1122,6 @@
 .site-shell main:has(> .about-page) { max-width: calc(720px + 2 * var(--site-gutter)); }
 .practice-records-page, .custom-library { width: 100%; max-width: none; }
 .design-system .library-mode-switch { width: fit-content; margin-bottom: 24px; }
-.design-system .workspace-mode-switch { margin-bottom: 0; }
 
 .about-content { max-width: none; }
 
@@ -1283,8 +1305,10 @@
 }
 
 /* 编辑与练习共享题头、控制栏和谱面容器。 */
+.practice-heading-identity h1:has(.exercise-name-field) { width: min(100%, 530px); }
+.practice-heading-identity:has(.exercise-name-field) + .practice-heading-actions { align-self: start; }
 .exercise-name-field { display: block; position: relative; min-width: 0; padding-bottom: 28px; }
-.design-system .exercise-name-field input { display: block; width: 100%; max-width: 640px; min-width: 0; padding: 0; border: 0; border-radius: 6px; background: transparent; color: inherit; font: inherit; line-height: inherit; }
+.design-system .exercise-name-field input { display: block; width: 100%; min-width: 0; min-height: 48px; padding: 6px 12px; border: 1px solid var(--ds-field-border); border-radius: 8px; background: var(--ds-input); color: inherit; font-size: 20px; font-weight: 600; line-height: 1.5; }
 .exercise-name-field .custom-name-error { position: absolute; left: 0; bottom: 0; color: var(--ds-error); font-size: 13px; font-weight: 400; line-height: 20px; }
 .exercise-editor .practice-content { padding-top: 28px; }
 .generated-practice-title { flex: 1; }
@@ -1319,6 +1343,7 @@
 
 /* 透明命中区只覆盖谱表；起点竖线与预览复用实际符号坐标。 */
 .rhythm-score-content { position: relative; }
+.rhythm-score-content svg { display: block; }
 .design-system button.score-event-select {
   position: absolute; display: block; padding: 0; min-height: 0;
   border: 0; border-radius: 0; background: transparent;
