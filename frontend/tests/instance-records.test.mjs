@@ -136,3 +136,22 @@ test('保存使活跃记录摘要刷新，慢读取不阻塞后续事实保存',
   await queryClient.fetchQuery(api.recordTotalsOptions());
   assert.equal(queryClient.getQueryData(api.recordTotalsOptions().queryKey).attemptCount, 2);
 });
+
+test('进度查询分批读取，保留空位，拒绝缺失条目和不同谱面的成绩', async t => {
+  const { queryClient } = await server.ssrLoadModule('/src/query/queryClient.ts');
+  const targets = Array.from({ length: 51 }, (_, i) => ({
+    source: 'preset', exerciseId: String(i), mode: 'tapping', exercise,
+  }));
+  let response = [{ ...targets[50], attemptCount: 2, passedCount: 1 }];
+  t.mock.method(globalThis, 'fetch', async (_, { body }) => {
+    const batch = JSON.parse(body).targets;
+    assert.ok(batch.length <= 50);
+    return Response.json(batch[0].exerciseId === '50' ? response : batch.map(() => null));
+  });
+  const read = () => queryClient.fetchQuery(api.practiceProgressOptions(targets));
+  assert.deepEqual(await read(), [...Array(50).fill(null), ...response]);
+  response = [];
+  await assert.rejects(read, /不匹配/);
+  response = [{ ...targets[50], exercise: { ...exercise, measures: [...exercise.measures, ...exercise.measures] } }];
+  await assert.rejects(read, /不匹配/);
+});

@@ -101,7 +101,7 @@ npm run preview
 | GS 多声部、扩展通道与实际发声 | `multipart-music.js`（短合成谱，不依赖本地曲目） |
 | GS 加载失败重试、取消、实际发声、局部试听、音色库复用与音频上下文清理 | `generaluser-gs.js`（默认短片段，需实际音色文件） |
 | 焦点提示、弹层焦点返回与练习快捷键 | `focus-visibility.js`、`practice-shortcut-focus.js`、`dialog-consistency.js` |
-| 练习信息架构、目录切换和手机导航 | `practice-navigation.js`、`navigation-repeat.js` |
+| 练习信息架构、预设进度、目录切换和手机导航 | `practice-navigation.js`、`preset-progress.js`、`navigation-repeat.js` |
 | 导航和浮层动效 | `page-motion.js`、`navigation-repeat.js`、`surface-motion.js` |
 
 GS 音色加载失败重试、加载取消和离页资源销毁集中由 `generaluser-gs.js` 验证；示范和挑战脚本分别关注各自的交互、判定及播放行为。

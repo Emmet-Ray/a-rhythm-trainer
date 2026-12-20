@@ -41,8 +41,27 @@ export function recordListOptions(mode: RecordFilter, period: RecordPeriod, page
 export const recordAttemptsOptions = (id: string, page: number) => queryOptions({
   queryKey: ["records", "attempts", id, page], queryFn: ({ signal }) => queryRecordAttempts(id, page, signal),
 });
+// /progress 每批最多 50 题，按请求顺序返回。同一目录的所有批次一起更新，避免把缺失的批次当成未练习。
+const progressBatchSize = 50;
+async function readProgressBatch(targets: HistoryTarget[], signal: AbortSignal) {
+  const records = await request<(RecordSummary | null)[]>("/progress", "POST", { targets }, signal);
+  const matches = records.length === targets.length && records.every((record, index) => {
+    if (record === null) return true;
+    const target = targets[index];
+    return recordKey(record, record.exercise, record.mode) === recordKey({ ...target, title: "" }, target.exercise, target.mode);
+  });
+  if (!matches) throw Error("练习进度与请求的题目不匹配，请重新读取");
+  return records;
+}
 export const practiceProgressOptions = (targets: HistoryTarget[]) => queryOptions({
-  queryKey: ["records", "progress", targets], queryFn: ({ signal }) => request<(RecordSummary | null)[]>("/progress", "POST", { targets }, signal),
+  queryKey: ["records", "progress", targets],
+  queryFn: async ({ signal }) => {
+    const batches = [];
+    for (let i = 0; i < targets.length; i += progressBatchSize) {
+      batches.push(readProgressBatch(targets.slice(i, i + progressBatchSize), signal));
+    }
+    return (await Promise.all(batches)).flat();
+  },
 });
 function recordListQuery(mode: RecordFilter, period: RecordPeriod, page: number, now: Date) {
   const query = new URLSearchParams({ mode, page: String(page), before: now.toISOString(), zone: Intl.DateTimeFormat().resolvedOptions().timeZone });

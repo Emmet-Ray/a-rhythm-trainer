@@ -73,8 +73,11 @@ async (page) => {
   await page.getByRole('button', { name: '关闭生成设置', exact: true }).click();
 
   await visit('/preset');
+  await page.locator('.preset-status').first().waitFor();
   c = await ask();
   check(c.page === 'preset_catalog' && c.state.questions.length && c.state.topics.length, '预设目录');
+  const statuses = await page.locator('.preset-status').allTextContents();
+  check(c.state.questions.every((q, i) => q.achievement === statuses[i]), '目录上下文与题目状态一致');
   check(!JSON.stringify(c.state.questions).includes('elements'), '目录不传答案');
   const questionId = c.state.questions[0].id;
   await visit('/preset/' + questionId);
@@ -101,7 +104,8 @@ async (page) => {
   check(c.page === 'practice_records' && c.state.overview.count >= 12, '记录统计');
   await page.getByRole('combobox', { name: '时间范围', exact: true }).click();
   await page.getByRole('option', { name: '近 7 天', exact: true }).click();
-  await page.getByRole('button', { name: '击拍练习', exact: true }).click();
+  await page.getByRole('combobox', { name: '练习模式', exact: true }).click();
+  await page.getByRole('option', { name: '击拍练习', exact: true }).click();
   await page.waitForFunction(() => document.querySelector('.record-results')?.getAttribute('aria-busy') === 'false');
   c = await ask(); check(c.state.filter.period === 'week' && c.state.filter.mode === 'tapping', '筛选完成后上下文同步');
   await page.getByRole('textbox', { name: '向助手提问' }).fill('解释详情');
