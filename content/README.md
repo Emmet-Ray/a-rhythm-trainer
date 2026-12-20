@@ -3,6 +3,10 @@
 [preset-exercises.json](preset-exercises.json) 是预设题目的唯一内容源，独立于前端构建；随机和自定义题目不依赖它。
 格式与校验以 [presetCatalog.ts](../frontend/src/exercises/presetCatalog.ts) 为准。
 
+## 课程题目
+
+`sxc-讲号-题号` 对应 [苏新程扒带课前十讲](https://www.bilibili.com/video/BV1uGNWeDEQE/) 的音频编号，按训练内容分到各主题。课堂与作业共用同一题库，2.4 和 2.6 的听写同谱，共用 2.4 的 ID 和进度。`sxc-book-` 开头的题目来自视频展示的练习册第 114–119 页，第一课听写 1 和 4 同谱，也共用进度。题目只录入节奏，播放沿用练习设置。小节内的延音合并成等值音符，例如第七讲两个相连的附点四分音符写成附点二分音符。
+
 ## 编辑与验证
 
 1. 修改 JSON 中的主题、模式、题目和节奏；数组顺序就是展示顺序。

@@ -333,7 +333,7 @@ function RhythmTrainer({
       if (requestedMode === "practice") tapFeedbackRef.current = createTapFeedback(context);
       const clock = createPracticeClock(context, nextTimeline.countInDurationMs);
       clockRef.current = clock;
-      metronomeRef.current = createMetronome(context, clock, bpm, exercise.timeSignature.beats, nextTimeline.durationMs, nextTimeline.startOffsetMs);
+      metronomeRef.current = createMetronome(context, clock, nextTimeline.metronomeBpm, exercise.timeSignature.beats, nextTimeline.durationMs, nextTimeline.startOffsetMs);
       metronomeRef.current.setEnabled(metronomeEnabledRef.current);
       setRoundTimingWindows(nextWindows);
       setMode(requestedMode);
@@ -354,14 +354,14 @@ function RhythmTrainer({
           scheduleTapSound(
             context,
             clock.audioTimeAt(target.offsetMs),
-            clock.audioTimeAt(nextTimeline.eventEndOffsetsMs[target.eventIndex]),
+            clock.audioTimeAt(nextTimeline.soundEndOffsetsMs[target.eventIndex]),
             scheduledSourcesRef.current,
           );
         });
       }
 
       clearMetronomePlaybackRef.current = metronomePlayback?.start({
-        readTimeMs: clock.readTimeMs, bpm,
+        readTimeMs: clock.readTimeMs, bpm: nextTimeline.metronomeBpm,
         countInDurationMs: nextTimeline.countInDurationMs,
         startOffsetMs: nextTimeline.startOffsetMs,
         durationMs: nextTimeline.durationMs,

@@ -39,12 +39,12 @@ test("只读预览保留草稿和工具占位，但阻止操作隐藏内容", ()
   assert.match(html, /aria-label="小节 1" aria-pressed="true"/);
 });
 
-test("编辑器支持五种音符和休止符，以及四分、八分音符的单附点", () => {
+test("编辑器支持五种音符和休止符，以及二分、四分、八分音符的单附点", () => {
   for (const kind of ["note", "rest"]) {
     for (const noteValue of ["whole", "half", "quarter", "eighth", "sixteenth"]) {
       assert.equal(editor.canEditRhythmElements([{ kind, noteValue }]), true);
       assert.equal(editor.canEditRhythmElements([{ kind, noteValue, dots: 1 }]),
-        kind === "note" && ["quarter", "eighth"].includes(noteValue));
+        kind === "note" && ["half", "quarter", "eighth"].includes(noteValue));
     }
   }
 });

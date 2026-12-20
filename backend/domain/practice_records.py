@@ -109,7 +109,7 @@ def _validate_records(records):
                     targets = [
                         index
                         for index, event in enumerate(expanded)
-                        if event["kind"] == "note"
+                        if event["kind"] == "note" and not event.get("tieFromPrevious")
                     ]
                     seen = set()
                     hits = misses = wrong = 0

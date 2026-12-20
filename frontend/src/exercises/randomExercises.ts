@@ -65,12 +65,18 @@ export function resolveRandomPatterns(config: RandomGenerationConfig) {
   if (!randomMeasureCounts.includes(config.measureCount)) throw new Error("小节数只支持 1、2、4。");
   const capacity = getMeasureTicks(config.timeSignature);
   const selected = new Set(config.materials);
-  return randomMaterials.filter(material => selected.has(material.id)).map(material => ({
-    id: material.id,
-    elements: structuredClone(material.elements),
-    durationTicks: expandRhythmElements(material.elements).durationTicks,
-    startTicks: material.startBeats.map(beat => beat * TICKS_PER_QUARTER).filter(tick => tick + expandRhythmElements(material.elements).durationTicks <= capacity),
-  }));
+  return randomMaterials.filter(material => selected.has(material.id)).map(material => {
+    const durationTicks = expandRhythmElements(material.elements).durationTicks;
+    // 6/8 的第二组从第四个八分音符开始，允许两组各用一个附点四分音符。
+    const starts = config.timeSignature.beatType === 8 && material.id === "dotted-quarter-note"
+      ? [0, 1.5] : material.startBeats;
+    return {
+      id: material.id,
+      elements: structuredClone(material.elements),
+      durationTicks,
+      startTicks: starts.map(beat => beat * TICKS_PER_QUARTER).filter(tick => tick + durationTicks <= capacity),
+    };
+  });
 }
 
 /** 按小节、展开事件的序号比较类型和实际时值；缺失事件计为不同。
@@ -124,7 +130,7 @@ export function generateRandomExercise(
     });
     canFinish[position] = choices[position].length > 0;
   }
-  if (!canFinish[0]) throw new Error(`所选材料无法填满 ${config.timeSignature.beats}/4 小节，请增加其他音符或节奏型。`);
+  if (!canFinish[0]) throw new Error(`所选材料无法填满 ${config.timeSignature.beats}/${config.timeSignature.beatType} 小节，请增加其他音符或节奏型。`);
 
   const totalTicks = measureTicks * config.measureCount;
   // 当前目录共 23 项，可用位集合记录已用材料。状态只存在于一次生成调用内。

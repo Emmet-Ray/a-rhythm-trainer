@@ -1,4 +1,4 @@
-import { Beam, Formatter, Tuplet, Voice, Dot, Stave, StaveNote, Stem } from "vexflow";
+import { Beam, Formatter, StaveTie, type RenderContext, Tuplet, Voice, Dot, Stave, StaveNote, Stem } from "vexflow";
 import { getBeatBeamGroups } from "./RhythmScoreLayout";
 import { expandRhythmElements, type RhythmElement, type RhythmEvent } from "../RhythmModel";
 
@@ -52,14 +52,20 @@ export function rhythmEventToVexFlowStaveNote(event: RhythmEvent): StaveNote {
 }
 
 /** 连梁与三连音先参与测量，练习和编辑据此采用相同的小节宽度。 */
-export function prepareRhythmMeasure(elements: readonly RhythmElement[]) {
+export function prepareRhythmMeasure(elements: readonly RhythmElement[], beatType = 4) {
   const expanded = expandRhythmElements(elements);
   const notes = expanded.events.map(({ event }) => rhythmEventToVexFlowStaveNote(event));
   const tuplets = expanded.tripletGroups.map(indexes => new Tuplet(
     indexes.map(index => notes[index]), { numNotes: 3, notesOccupied: 2, bracketed: false },
   ));
-  const beams = getBeatBeamGroups(elements).map(indexes => new Beam(indexes.map(index => notes[index])));
+  const beams = getBeatBeamGroups(elements, beatType).map(indexes => new Beam(indexes.map(index => notes[index])));
   const voice = new Voice().setStrict(false).addTickables(notes);
   const noteWidth = notes.length ? new Formatter().joinVoices([voice]).preCalculateMinTotalWidth([voice]) : 0;
-  return { notes, beams, tuplets, minimumWidth: Math.max(noteWidth + 120, 100 + notes.length * 24) };
+  return { notes, beams, tuplets, tied: expanded.events[0]?.event.tieFromPrevious, minimumWidth: Math.max(noteWidth + 120, 100 + notes.length * 24) };
+}
+
+/** 两端排版后绘制，换行处分别画出左右半条延音线。 */
+export function drawMeasureTie(context: RenderContext, firstNote: StaveNote | undefined, lastNote: StaveNote, rowStart: boolean) {
+  if (rowStart && firstNote) new StaveTie({ firstNote }).setContext(context).draw();
+  new StaveTie({ firstNote: rowStart ? undefined : firstNote, lastNote }).setContext(context).draw();
 }

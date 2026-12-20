@@ -64,6 +64,7 @@ export function isMeasureAnswerCorrect(
     return (
       event.kind === target.kind &&
       event.noteValue === target.noteValue &&
+      event.tieFromPrevious === target.tieFromPrevious &&
       (event.dots ?? 0) === (target.dots ?? 0)
     );
   });

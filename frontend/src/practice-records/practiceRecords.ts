@@ -15,7 +15,7 @@ export function historicalStatus(record: PracticeRecord | undefined): string {
 /** 内容版本只比较记谱，不包含名称、速度或对象属性顺序；无附点的两种写法等价。 */
 export function exerciseVersion(exercise: RhythmExercise): string {
   const element = (item: RhythmElement): unknown => item.kind === "triplet"
-    ? [item.kind, item.notes.map(element)] : [item.kind, item.noteValue, item.dots ?? 0];
+    ? [item.kind, item.notes.map(element)] : [item.kind, item.noteValue, item.dots ?? 0, ...(item.tieFromPrevious ? [true] : [])];
   return JSON.stringify([exercise.timeSignature.beats, exercise.timeSignature.beatType,
     exercise.measures.map(measure => measure.elements.map(element))]);
 }

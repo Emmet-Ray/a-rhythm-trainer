@@ -7,10 +7,10 @@ TICKS_PER_QUARTER = 24
 def measure_ticks(signature):
     """解析支持的拍号并返回小节容量，完整题目与作答校验共用。"""
     signature = _object(signature, ("beats", "beatType"))
-    if (type(signature["beats"]) is not int or signature["beats"] not in (2, 3, 4)
-            or type(signature["beatType"]) is not int or signature["beatType"] != 4):
-        raise ValueError("目前只支持 2/4、3/4、4/4 拍。")
-    return signature["beats"] * TICKS_PER_QUARTER
+    if (type(signature["beats"]) is not int or type(signature["beatType"]) is not int
+            or (signature["beats"], signature["beatType"]) not in ((2, 4), (3, 4), (4, 4), (6, 8))):
+        raise ValueError("目前只支持 2/4、3/4、4/4、6/8 拍。")
+    return signature["beats"] * TICKS_PER_QUARTER * 4 // signature["beatType"]
 
 # 与前端相同的音乐时间单位：四分音符 24 tick，三连音中每音 8 tick。
 _NOTE_TICKS = {"whole": 96, "half": 48, "quarter": 24, "eighth": 12, "sixteenth": 6}
@@ -23,7 +23,7 @@ def _object(value, required, optional=()):
 
 
 def _event(value, *, triplet=False):
-    event = _object(value, ("kind", "noteValue"), ("dots",))
+    event = _object(value, ("kind", "noteValue"), ("dots", "tieFromPrevious"))
     kind, note_value, dots = event["kind"], event["noteValue"], event.get("dots", 0)
     if kind not in ("note", "rest") or not isinstance(note_value, str) or note_value not in _NOTE_TICKS:
         raise ValueError("不支持的音符或休止符类型。")
@@ -32,6 +32,10 @@ def _event(value, *, triplet=False):
     if triplet and (kind != "note" or note_value != "eighth" or dots != 0):
         raise ValueError("小三连只能包含三个无附点八分音符。")
     copied = {"kind": kind, "noteValue": note_value}
+    if "tieFromPrevious" in event:
+        if triplet or kind != "note" or event["tieFromPrevious"] is not True:
+            raise ValueError("延音标记只能用于普通音符。")
+        copied["tieFromPrevious"] = True
     if "dots" in event:
         copied["dots"] = dots
     ticks = 8 if triplet else _NOTE_TICKS[note_value] * (3 if dots else 2) // 2
@@ -39,7 +43,7 @@ def _event(value, *, triplet=False):
 
 
 def parse_rhythm_exercise(value: object) -> dict:
-    """解析完整 2/4、3/4、4/4 节奏并返回独立副本；非法输入抛出 ValueError。
+    """解析完整 2/4、3/4、4/4、6/8 节奏并返回独立副本；非法输入抛出 ValueError。
 
     限 1–64 小节，每小节填满拍号指定的容量；支持现有音符、休止符、单附点和小三连。
     拒绝额外字段，不修改输入；不依赖 HTTP、数据库或外部服务。
@@ -54,12 +58,14 @@ def parse_rhythm_exercise(value: object) -> dict:
     for index, measure in enumerate(measures, 1):
         try:
             elements = _object(measure, ("elements",))["elements"]
-            # 最短普通音符为十六分音符，每拍最多四个顶层元素。
-            if not isinstance(elements, list) or not 1 <= len(elements) <= signature["beats"] * 4:
-                raise ValueError(f"小节须包含 1–{signature['beats'] * 4} 个节奏元素。")
+            # 最短普通音符为十六分音符，每个十六分音符占 6 tick。
+            if not isinstance(elements, list) or not 1 <= len(elements) <= capacity // _NOTE_TICKS["sixteenth"]:
+                raise ValueError(f"小节须包含 1–{capacity // _NOTE_TICKS['sixteenth']} 个节奏元素。")
             copied, total = parse_rhythm_elements(elements, signature)
             if total != capacity:
                 raise ValueError(f"小节必须恰好 {signature['beats']} 拍。")
+            if copied[0].get("tieFromPrevious") and (not result or result[-1]["elements"][-1]["kind"] != "note"):
+                raise ValueError("延音需要前一小节以普通音符结束。")
             result.append({"elements": copied})
         except ValueError as error:
             raise ValueError(f"第 {index} 小节：{error}") from None
@@ -69,7 +75,7 @@ def parse_rhythm_exercise(value: object) -> dict:
 def parse_rhythm_elements(elements, signature):
     """校验一小节草稿（允许空白和欠拍），返回元素副本与 tick 总长。"""
     capacity = measure_ticks(signature)
-    if not isinstance(elements, list) or len(elements) > signature["beats"] * 4:
+    if not isinstance(elements, list) or len(elements) > capacity // _NOTE_TICKS["sixteenth"]:
         raise ValueError("小节节奏元素无效")
     copied, total = [], 0
     for element in elements:
@@ -81,6 +87,8 @@ def parse_rhythm_elements(elements, signature):
             total += 24
         else:
             event, ticks = _event(element)
+            if copied and event.get("tieFromPrevious"):
+                raise ValueError("跨小节延音只能标在首音。")
             copied.append(event)
             total += ticks
     if total > capacity:

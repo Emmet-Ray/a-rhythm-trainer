@@ -59,3 +59,45 @@ def test_dictation_record_roundtrip_and_overflow(beats):
         item["id"] = "overflow"
         item["attempts"][0]["answerMeasures"][0] *= beats + 1
         assert client.post("/api/local-data/records", json=item).status_code == 422
+
+
+def test_six_eight_capacity_and_meter_pairs():
+    signature = {"beats": 6, "beatType": 8}
+    eighth = {"kind": "note", "noteValue": "eighth"}
+    content = {"timeSignature": signature, "measures": [{"elements": [eighth] * 6}]}
+    assert parse_rhythm_exercise(content) == content
+    assert parse_rhythm_elements([eighth] * 5, signature)[1] == 60
+    with pytest.raises(ValueError):
+        parse_rhythm_elements([eighth] * 7, signature)
+    for beats, unit in [(6, 4), (3, 8), (6.0, 8)]:
+        with pytest.raises(ValueError):
+            parse_rhythm_elements([], {"beats": beats, "beatType": unit})
+
+
+def test_cross_bar_tie_and_record_targets():
+    note = {"kind": "note", "noteValue": "half", "dots": 1}
+    tied = {**note, "tieFromPrevious": True}
+
+    def bars(*notes):
+        return {"timeSignature": {"beats": 3, "beatType": 4},
+                "measures": [{"elements": [n]} for n in notes]}
+
+    for invalid in (bars(tied), bars({**note, "kind": "rest"}, tied),
+                    bars(note, {**tied, "kind": "rest"}), bars(note, {**tied, "tieFromPrevious": 1})):
+        with pytest.raises(ValueError):
+            parse_rhythm_exercise(invalid)
+    item = record()
+    item.update(source="preset", mode="tapping", exercise=bars(note, tied, note), attempts=[{
+        "id": "tap", "bpm": 60, "completedAt": item["updatedAt"],
+        "timingWindows": {"perfectMs": 50, "hitMs": 150},
+        "targetCount": 2, "hitCount": 0, "missCount": 2, "wrongTapCount": 0, "passed": False,
+        "details": {"stopped": False, "timingEvents": [
+            {"kind": "miss", "targetIndex": 0, "eventIndex": 0},
+            {"kind": "miss", "targetIndex": 1, "eventIndex": 2},
+        ]},
+    }])
+    with TestClient(create_app(), headers={"Origin": "http://localhost:5173"}) as client:
+        result = client.post("/api/local-data/records", json=item)
+        assert result.status_code == 200, result.text
+        saved = client.get("/api/local-data/records/" + result.json()["id"])
+        assert saved.json()["record"]["exercise"] == item["exercise"]

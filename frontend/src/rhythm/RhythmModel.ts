@@ -5,13 +5,16 @@ export { noteValueToDurationInQuarterNotes, rhythmEventToDurationInQuarterNotes,
 // 核心模型部分
 type NoteValue = "whole" | "half" | "quarter" | "eighth" | "sixteenth";
 
-export const supportedBeats = [2, 3, 4] as const;
-export type TimeSignature = { beats: typeof supportedBeats[number]; beatType: 4 };
+export const supportedTimeSignatures = [
+  { beats: 2, beatType: 4 }, { beats: 3, beatType: 4 },
+  { beats: 4, beatType: 4 }, { beats: 6, beatType: 8 },
+] as const;
+export type TimeSignature = typeof supportedTimeSignatures[number];
 
 type RhythmExercise = {
   timeSignature: TimeSignature;
 
-  // 每个小节约定填满当前拍号；事件不跨小节，暂不支持连音线。
+  // 每个小节约定填满当前拍号；跨小节长音拆开记谱，续音标记在后一小节。
   measures: RhythmMeasure[];
 };
 
@@ -24,6 +27,8 @@ type RhythmEvent = {
   noteValue: NoteValue;
   /** 省略或 0 表示无附点；第一版只支持单附点，音符与休止符共用。 */
   dots?: 0 | 1;
+  /** 小节首音延续上一小节末音，不另起音。 */
+  tieFromPrevious?: true;
 };
 
 /** 第一版仅支持三个无附点八分音符，整组占一四分拍。 */
@@ -40,10 +45,10 @@ export const TICKS_PER_QUARTER = 24;
 
 /** 支持范围与小节容量的唯一入口；时值单位始终是四分音符 24 tick。 */
 export function getMeasureTicks(signature: TimeSignature): number {
-  if (!signature || !supportedBeats.includes(signature.beats) || signature.beatType !== 4) {
-    throw new Error("目前只支持 2/4、3/4、4/4 拍。");
+  if (!signature || !supportedTimeSignatures.some(s => s.beats === signature.beats && s.beatType === signature.beatType)) {
+    throw new Error("目前只支持 2/4、3/4、4/4、6/8 拍。");
   }
-  return signature.beats * TICKS_PER_QUARTER;
+  return signature.beats * TICKS_PER_QUARTER * 4 / signature.beatType;
 }
 
 
@@ -59,7 +64,7 @@ export function expandRhythmElements(elements: readonly RhythmElement[]) {
     try {
       if (element.kind === "triplet") {
         if (!Array.isArray(element.notes) || element.notes.length !== 3 || element.notes.some(note =>
-          note.kind !== "note" || note.noteValue !== "eighth"
+          "tieFromPrevious" in note || note.kind !== "note" || note.noteValue !== "eighth"
           || (note.dots !== undefined && note.dots !== 0))) {
           throw new Error("小三连必须包含三个无附点八分音符，不支持休止符或嵌套组。");
         }
@@ -72,6 +77,9 @@ export function expandRhythmElements(elements: readonly RhythmElement[]) {
         tripletGroups.push(group);
       } else {
         if (element.kind !== "note" && element.kind !== "rest") throw new Error("事件类型必须为 note 或 rest。");
+        if (element.tieFromPrevious !== undefined && (element.tieFromPrevious !== true || index !== 0 || element.kind !== "note")) {
+          throw new Error("跨小节延音只能标在小节首个普通音符上。");
+        }
         const ticks = rhythmEventToDurationInQuarterNotes(element) * TICKS_PER_QUARTER;
         events.push({ event: element, startTick: durationTicks, durationTicks: ticks });
         durationTicks += ticks;
@@ -105,8 +113,11 @@ function validateRhythmExercise(exercise: RhythmExercise): void {
     } catch (error) {
       throw new Error(`第 ${measureIndex + 1} 小节${error instanceof Error ? error.message : String(error)}`, { cause: error });
     }
+    if (expanded.events[0]?.event.tieFromPrevious && exercise.measures[measureIndex - 1]?.elements.at(-1)?.kind !== "note") {
+      throw new Error(`第 ${measureIndex + 1} 小节延音需要前一小节以普通音符结束。`);
+    }
     if (expanded.durationTicks !== measureTicks) {
-      throw new Error(`第 ${measureIndex + 1} 小节时值为 ${expanded.durationTicks / TICKS_PER_QUARTER} 拍，应为 ${exercise.timeSignature.beats} 拍。`);
+      throw new Error(`第 ${measureIndex + 1} 小节时值为 ${expanded.durationTicks / (measureTicks / exercise.timeSignature.beats)} 拍，应为 ${exercise.timeSignature.beats} 拍。`);
     }
   });
 }
@@ -146,6 +157,7 @@ export function parseRhythmExercise(value: unknown): RhythmExercise {
     return {
       kind: event.kind,
       noteValue: event.noteValue,
+      ...(event.tieFromPrevious === undefined ? {} : { tieFromPrevious: event.tieFromPrevious }),
       ...(event.dots === undefined ? {} : { dots: event.dots }),
     };
   }
@@ -156,7 +168,7 @@ export function parseRhythmExercise(value: unknown): RhythmExercise {
       if (!isRecord(measure) || !Array.isArray(measure.elements)) throw new Error("小节格式无效。");
       return { elements: measure.elements.map((element: unknown) => {
         if (isRecord(element) && element.kind === "triplet") {
-          if (!Array.isArray(element.notes)) throw new Error("小三连格式无效。");
+          if ("tieFromPrevious" in element || !Array.isArray(element.notes)) throw new Error("小三连格式无效。");
           return { kind: "triplet", notes: element.notes.map(parseEvent) };
         }
         return parseEvent(element);

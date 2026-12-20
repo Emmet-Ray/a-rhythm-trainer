@@ -10,7 +10,7 @@ async page => {
     const { presetCatalogStore } = await import('/src/exercises/presetCatalogStore.ts');
     const { topics } = presetCatalogStore.getSnapshot().catalog;
     const questions = mode => topics.flatMap(topic => topic.modes.find(group => group.mode === mode)?.questions ?? []);
-    const taps = questions('tapping'), dictations = questions('dictation');
+    const taps = questions('tapping'), dictations = topics[0].modes.find(group => group.mode === 'dictation').questions;
     const at = new Date().toISOString();
     const save = (question, mode, attempts) => createPracticeRecordWriter()({
       id: crypto.randomUUID(), source: 'preset', exerciseId: question.id, title: question.title,
@@ -24,7 +24,7 @@ async page => {
     await save(taps[0], 'tapping', [tap(true), tap(false)]);
     await save(taps[1], 'tapping', [tap(false)]);
     await save(taps.at(-1), 'tapping', [tap(true)]);
-    for (const [index, question] of dictations.slice(0, 2).entries()) {
+    for (const [index, question] of dictations.entries()) {
       await save(question, 'dictation', [{
         id: crypto.randomUUID(), startedAt: at, completedAt: at, viewedAnswer: index === 0,
         measures: question.exercise.measures.map(() => ({ questionPlayCount: 1, verificationCount: 1, verdict: 'correct' })),
@@ -37,18 +37,20 @@ async page => {
   check(/练习 2 次.*通过 1 次.*今天.*再次练习/.test(await rows.first().textContent()), '通过后失误仍保留成绩');
   check(/练习中.*继续练习/.test(await rows.nth(1).textContent()), '已尝试未通过');
   check(/未练习.*开始练习/.test(await rows.nth(2).textContent()), '未练习');
-  check((await topics.first().textContent()).includes('1/3'), '按题累计');
+  check((await topics.first().textContent()).includes('1/' + await rows.count()), '按题累计');
   await topics.last().click();
   await rows.last().getByText('已通过').waitFor();
   await topics.first().click();
   await page.getByRole('button', { name: '节奏听写' }).click();
   await rows.first().getByText('已通过').waitFor();
-  check(await rows.getByText('已通过').count() === 2, '看过答案和独立完成都通过');
+  const count = await rows.count();
+  const complete = `${count}/${count}`;
+  check(count >= 2 && await rows.getByText('已通过').count() === count, '看过答案和独立完成都通过');
   check(!/独立|答案/.test(await page.locator('#preset-question-list').textContent()), '不标注完成方式');
-  check(await topics.first().getByLabel('通过 2/2').count() === 1, '整组通过');
+  check(await topics.first().getByLabel('通过 ' + complete).count() === 1, '整组通过');
   check(!(await topics.allTextContents()).join('').includes('0/0'), '空主题不显示进度');
   await page.setViewportSize({ width: 375, height: 812 });
-  check((await page.locator('.preset-topic-select option').first().textContent()).includes('2/2'), '手机主题进度');
+  check((await page.locator('.preset-topic-select option').first().textContent()).includes(complete), '手机主题进度');
   check(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), '手机横向溢出');
   await page.route('**/api/local-data/records/progress', route => route.fulfill({ status: 503, json: {} }));
   await page.reload();

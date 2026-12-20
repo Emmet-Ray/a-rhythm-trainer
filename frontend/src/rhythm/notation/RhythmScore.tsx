@@ -8,7 +8,7 @@ import {
 } from "vexflow";
 
 import type { RhythmExercise } from "../RhythmModel";
-import { createRhythmStave, getRhythmLineY, prepareRhythmMeasure } from "./RhythmNotation";
+import { drawMeasureTie, createRhythmStave, getRhythmLineY, prepareRhythmMeasure } from "./RhythmNotation";
 import type { ExerciseTimeline, TimingEvent } from "../RhythmTiming";
 import { drawTimingMarker } from "./RhythmTimingMarker";
 import {
@@ -70,7 +70,7 @@ function RhythmScore({
   const followingEventIndex = playback?.eventIndex ?? null;
   const followPaused = roundId !== null && pausedRound === roundId;
   const { measures, timeSignature } = exercise;
-  const minimumWidth = useMemo(() => containerWidth === 0 ? 320 : Math.max(320, ...measures.map(measure => prepareRhythmMeasure(measure.elements).minimumWidth)), [measures, containerWidth]);
+  const minimumWidth = useMemo(() => containerWidth === 0 ? 320 : Math.max(320, ...measures.map(measure => prepareRhythmMeasure(measure.elements, timeSignature.beatType).minimumWidth)), [measures, containerWidth, timeSignature.beatType]);
   const scoreLayout = useMemo(() => createPracticeScoreLayout(measures.length, containerWidth, minimumWidth), [measures.length, containerWidth, minimumWidth]);
   const [eventBounds, setEventBounds] = useState<ReturnType<typeof getScoreEventBounds>>([]);
   const pointerOrigin = useRef<{ x: number; y: number; moved: boolean } | null>(null);
@@ -97,7 +97,7 @@ function RhythmScore({
     if (!container) return;
     container.replaceChildren();
     if (containerWidth === 0) return;
-    const preparedMeasures = measures.map(measure => prepareRhythmMeasure(measure.elements));
+    const preparedMeasures = measures.map(measure => prepareRhythmMeasure(measure.elements, timeSignature.beatType));
     if (scoreLayout.measures.length === 0) return;
     const renderer = new Renderer(container, Renderer.Backends.SVG);
     renderer.resize(containerWidth, scoreLayout.height * scoreLayout.scale);
@@ -127,6 +127,7 @@ function RhythmScore({
       if (measureNotes.length > 0) Formatter.FormatAndDraw(context, stave, measureNotes);
       beams.forEach((beam) => beam.setContext(context).draw());
       tuplets.forEach((tuplet) => tuplet.setContext(context).draw());
+      if (preparedMeasures[measureIndex].tied) drawMeasureTie(context, rendered.notes.at(-1), measureNotes[0], placement.isRowStart);
       rendered.notes.push(...measureNotes);
       measureNotes.forEach((note) => {
         rendered.eventPositions.push({

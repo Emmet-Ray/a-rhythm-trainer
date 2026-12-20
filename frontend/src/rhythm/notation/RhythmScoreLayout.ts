@@ -6,7 +6,8 @@ import type { ExerciseTimeline } from "../RhythmTiming";
  * 三连音无论从何处开始都独立连梁，不与前后普通音符相连；所有组均不跨小节。
  * 单个音符保留符尾；梁的层数和局部短梁交给记谱库处理。
  */
-export function getBeatBeamGroups(elements: readonly RhythmElement[]): number[][] {
+export function getBeatBeamGroups(elements: readonly RhythmElement[], beatType = 4): number[][] {
+  const groupTicks = beatType === 8 ? TICKS_PER_QUARTER * 1.5 : TICKS_PER_QUARTER;
   const expanded = expandRhythmElements(elements);
   const groups: number[][] = [];
   const tripletStarts = new Map(expanded.tripletGroups.map((group) => [group[0], group]));
@@ -23,11 +24,11 @@ export function getBeatBeamGroups(elements: readonly RhythmElement[]): number[][
       if (group) groups.push(group);
       return;
     }
-    if (startTick % TICKS_PER_QUARTER === 0) flush();
+    if (startTick % groupTicks === 0) flush();
     const end = startTick + durationTicks;
     const canBeam = event.kind === "note"
       && (event.noteValue === "eighth" || event.noteValue === "sixteenth")
-      && end <= (Math.floor(startTick / TICKS_PER_QUARTER) + 1) * TICKS_PER_QUARTER;
+      && end <= (Math.floor(startTick / groupTicks) + 1) * groupTicks;
     if (canBeam) pending.push(index);
     else flush();
   });

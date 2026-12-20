@@ -109,6 +109,7 @@ export type PlaybackPosition = {
  * - eventStartOffsetsMs：所有事件（含休止符）的起点，供反馈位置映射。
  * - eventEndOffsetsMs：所有事件（含休止符）的终点偏移，供画面定位使用；
  *   它是音符/休止符的结束时刻，不是命中窗口关闭时刻。
+ * - soundEndOffsetsMs：以原事件编号索引的试听音尾，包含延音并按选区截断。
  * - countInDurationMs：预备拍的总时长，是持续时间而非时间点。
  * - countInOffsetsMs：每声预备拍的起点偏移，位于正式起点之前，因而为负数。
  * range 可指定本轮范围，省略为整首；范围外事件保留编号及相对偏移，不参与判定。
@@ -144,6 +145,8 @@ export function createExerciseTimeline(
   let measureStartTick = 0;
   const targetTaps: TargetTap[] = [];
   const eventEndOffsetsMs: number[] = [];
+  // 谱面高亮仍按单个符号走，试听的音尾可越过小节线。
+  const soundEndOffsetsMs: number[] = [];
 
   const eventStartOffsetsMs: number[] = [];
   // 小节之间不重置时间或事件编号，不插入停顿。
@@ -156,10 +159,13 @@ export function createExerciseTimeline(
       const eventIndex = eventEndOffsetsMs.length;
       const eventStartMs = toMs(measureStartTick + startTick);
       eventStartOffsetsMs.push(eventStartMs);
-      if (event.kind === "note") {
+      const endMs = toMs(measureStartTick + startTick + durationTicks);
+      if (event.kind === "note" && !event.tieFromPrevious) {
         targetTaps.push({ eventIndex, offsetMs: eventStartMs });
       }
-      eventEndOffsetsMs.push(toMs(measureStartTick + startTick + durationTicks));
+      if (event.tieFromPrevious) soundEndOffsetsMs[targetTaps.at(-1)!.eventIndex] = endMs;
+      soundEndOffsetsMs.push(endMs);
+      eventEndOffsetsMs.push(endMs);
     });
     measureStartTick += expanded.durationTicks;
     offsetMs = toMs(measureStartTick);
@@ -177,9 +183,10 @@ export function createExerciseTimeline(
   const startOffset = eventStartOffsetsMs[firstEventIndex] ?? 0;
   const durationMs = (measures[range.endMeasure - 1]?.endOffsetMs ?? 0) - startOffset;
   // 预备拍保持原有声数，最后一声到弱拍起点的距离遵循原谱拍位。
-  const phaseMs = startOffset % quarterNoteDurationMs;
-  if (countIn.countInOffsetsMs.length && phaseMs > 1e-8 && quarterNoteDurationMs - phaseMs > 1e-8) {
-    const shift = quarterNoteDurationMs - phaseMs;
+  const pulseMs = 60000 / countIn.metronomeBpm;
+  const phaseMs = startOffset % pulseMs;
+  if (countIn.countInOffsetsMs.length && phaseMs > 1e-8 && pulseMs - phaseMs > 1e-8) {
+    const shift = pulseMs - phaseMs;
     countIn.countInDurationMs -= shift;
     countIn.countInOffsetsMs = countIn.countInOffsetsMs.map(offset => offset + shift);
   }
@@ -196,6 +203,7 @@ export function createExerciseTimeline(
     targetTaps: selectedTargets,
     measures: measures.map(measure => ({ ...measure, startOffsetMs: measure.startOffsetMs - startOffset, endOffsetMs: measure.endOffsetMs - startOffset })),
     eventStartOffsetsMs: eventStartOffsetsMs.map(offset => offset - startOffset),
+    soundEndOffsetsMs: soundEndOffsetsMs.map(offset => Math.min(durationMs, offset - startOffset)),
     eventEndOffsetsMs: eventEndOffsetsMs.map(offset => offset - startOffset),
     range: { ...range },
     firstEventIndex,
@@ -209,7 +217,7 @@ export function createExerciseTimeline(
 
 export type ExerciseTimeline = ReturnType<typeof createExerciseTimeline>;
 
-/** 预备拍默认一小节；目前以四分音符数拍。显式指定非负整数可覆盖默认值，0 表示不预备。
+/** 预备拍默认一小节；按拍号分母数拍，BPM 仍以四分音符计。显式指定非负整数可覆盖默认值，0 表示不预备。
  * 返回正式起点之前的负偏移和总时长，声音排程与练习时钟必须使用同一份结果。
  */
 export function createCountInTimeline(
@@ -218,11 +226,13 @@ export function createCountInTimeline(
   countInBeatCount: number = timeSignature.beats,
 ) {
   if (!Number.isFinite(bpm) || bpm <= 0) throw new Error("BPM 必须是大于 0 的有限数字。");
-  if (timeSignature.beatType !== 4) throw new Error("预备拍目前只支持以四分音符为一拍的拍号。");
+  getMeasureTicks(timeSignature);
   if (!Number.isInteger(countInBeatCount) || countInBeatCount < 0) throw new Error("预备拍数必须为非负整数。");
-  const beatMs = 60000 / bpm;
+  const metronomeBpm = bpm * timeSignature.beatType / 4;
+  const beatMs = 60000 / metronomeBpm;
   const countInDurationMs = countInBeatCount * beatMs;
   return {
+    metronomeBpm,
     countInDurationMs,
     countInOffsetsMs: Array.from({ length: countInBeatCount }, (_, index) => (index - countInBeatCount) * beatMs),
   };
@@ -443,10 +453,14 @@ export function createRhythmPlaybackTimeline(
     expanded.events.forEach(({ event, startTick, durationTicks }) => {
       if (event.kind !== "note") return;
       const start = index * measureTicks + startTick;
-      notes.push({
-        startOffsetMs: (start / TICKS_PER_QUARTER) * beatMs,
-        endOffsetMs: ((start + durationTicks) / TICKS_PER_QUARTER) * beatMs,
-      });
+      const startOffsetMs = (start / TICKS_PER_QUARTER) * beatMs;
+      const endOffsetMs = ((start + durationTicks) / TICKS_PER_QUARTER) * beatMs;
+      const previous = notes.at(-1);
+      if (event.tieFromPrevious && previous?.endOffsetMs === startOffsetMs) {
+        previous.endOffsetMs = endOffsetMs;
+      } else {
+        notes.push({ startOffsetMs, endOffsetMs });
+      }
     });
   });
   return {

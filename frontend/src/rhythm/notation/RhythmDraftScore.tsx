@@ -2,7 +2,7 @@ import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "reac
 import { Check, X } from "lucide-react";
 import { BarlineType, Formatter, Renderer } from "vexflow";
 import { type RhythmElement, type RhythmExercise } from "../RhythmModel";
-import { createRhythmStave, prepareRhythmMeasure } from "./RhythmNotation";
+import { drawMeasureTie, createRhythmStave, prepareRhythmMeasure } from "./RhythmNotation";
 import { createDraftScoreLayout, createPracticeScoreLayout, getDraftMeasureScrollLeft, getScoreMeasureBounds } from "./RhythmScoreLayout";
 
 export type MeasureFeedback = "unchecked" | "correct" | "incorrect";
@@ -53,7 +53,7 @@ export function RhythmDraftScore({
     observer.observe(viewport);
     return () => observer.disconnect();
   }, []);
-  const prepared = useMemo(() => measures.map(prepareRhythmMeasure), [measures]);
+  const prepared = useMemo(() => measures.map(elements => prepareRhythmMeasure(elements, timeSignature.beatType)), [measures, timeSignature.beatType]);
   const layout = useMemo(() => {
     const layout = layoutMode === "practice"
       ? createPracticeScoreLayout(measures.length, viewportWidth, Math.max(320, ...prepared.map(measure => measure.minimumWidth)))
@@ -84,7 +84,7 @@ export function RhythmDraftScore({
       const placement = layout.measures[index];
       if (!placement) continue;
       const { x, y, width, isRowStart } = placement;
-      const { notes, beams, tuplets } = prepared[index];
+      const { notes, beams, tuplets, tied } = prepared[index];
       const stave = createRhythmStave(x, y, width, isRowStart);
       stave.setMeasure(measureNumberStart + index);
       if (index === 0)
@@ -96,7 +96,7 @@ export function RhythmDraftScore({
       // 修改谱号/小节号等修饰后重新固定宽度，避免记谱库重新测量为空小节文本宽度。
       stave.setWidth(width);
 
-      const measure = { x, y, width, stave, notes, beams, tuplets };
+      const measure = { x, y, width, stave, notes, beams, tuplets, tied, isRowStart };
       preparedMeasures.push(measure);
     }
     return { ...layout, measures: preparedMeasures };
@@ -113,7 +113,7 @@ export function RhythmDraftScore({
     context.setFillStyle("var(--ds-score)");
     context.setStrokeStyle("var(--ds-score)");
     context.scale(score.scale, score.scale);
-    score.measures.forEach(({ stave, notes, beams, tuplets }) => {
+    score.measures.forEach(({ stave, notes, beams, tuplets, tied, isRowStart }, index) => {
       context.save();
       stave.setContext(context).draw();
       context.restore();
@@ -121,6 +121,7 @@ export function RhythmDraftScore({
       if (notes.length > 0) Formatter.FormatAndDraw(context, stave, notes);
       beams.forEach((beam) => beam.setContext(context).draw());
       tuplets.forEach((tuplet) => tuplet.setContext(context).draw());
+      if (tied) drawMeasureTie(context, score.measures[index - 1]?.notes.at(-1), notes[0], isRowStart);
     });
 
     // 同时兼容卸载与开发模式的 Effect 重建，避免留下重复 SVG。

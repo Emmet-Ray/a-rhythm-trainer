@@ -143,7 +143,7 @@ export default function RhythmPlayback({ options, timeSignature, bpm, metronomeE
       metronomeRef.current = createMetronome(
         context,
         clock,
-        bpm,
+        timeline.metronomeBpm,
         timeSignature.beats,
         timeline.durationMs,
       );
@@ -167,7 +167,7 @@ export default function RhythmPlayback({ options, timeSignature, bpm, metronomeE
       // 末尾休止符同样占时，不能以“最后一声播完”作为整题结束。
       const endsAtMs = timeline.durationMs;
       clearMetronomePlaybackRef.current = metronomePlayback?.start({
-        readTimeMs: clock.readTimeMs, bpm,
+        readTimeMs: clock.readTimeMs, bpm: timeline.metronomeBpm,
         countInDurationMs: timeline.countInDurationMs,
         durationMs: endsAtMs,
       }) ?? null;

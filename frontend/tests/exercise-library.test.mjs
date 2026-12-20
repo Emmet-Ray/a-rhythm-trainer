@@ -9,11 +9,12 @@ const server = await createServer({
   optimizeDeps: { noDiscovery: true, include: [] },
 });
 let catalog;
-let timing;
+let timing, canEditRhythmElements;
 try {
   const model = await server.ssrLoadModule("/src/exercises/presetCatalog.ts");
   const data = model.parsePresetCatalog(JSON.parse(await readFile(new URL("../../content/preset-exercises.json", import.meta.url), "utf8")));
   catalog = { ...model, presetTopics: data.topics, findPresetQuestion: id => model.findPresetQuestion(id, data.topics) };
+  ({ canEditRhythmElements } = await server.ssrLoadModule("/src/practice/RhythmEditor.tsx"));
   timing = await server.ssrLoadModule("/src/rhythm/RhythmTiming.ts");
 } finally {
   await server.close();
@@ -52,7 +53,7 @@ test("未知题目 ID 不回退到默认题，查找不修改内容", () => {
   assert.deepEqual(catalog.presetTopics, before);
 });
 
-test("十三个主题的 58 道题符合预设顺序，每小节四拍且时间线连续", () => {
+test("原有 58 道击拍题保留预设顺序，每小节四拍且时间线连续", () => {
   // 独立列出出题稿，避免仅校验总时长而漏掉音符顺序错误。
   const expected = [
     ["basic-values", [
@@ -140,9 +141,11 @@ test("十三个主题的 58 道题符合预设顺序，每小节四拍且时间�
   ];
   const symbols = { whole: "W", half: "H", quarter: "Q", eighth: "E", sixteenth: "S" };
   const beats = { W: 4, H: 2, Q: 1, E: 0.5, S: 0.25 };
-  assert.deepEqual(catalog.presetTopics.map((topic) => topic.id), expected.map(([id]) => id));
+  const original = catalog.presetTopics.filter(topic => topic.id !== "triple-meter" && topic.id !== "compound-duple");
+  assert.deepEqual(original.map((topic) => topic.id), expected.map(([id]) => id));
   for (const [topicIndex, [topicId, patterns]] of expected.entries()) {
-    const questions = catalog.presetTopics[topicIndex].modes.find((group) => group.mode === "tapping").questions;
+    const questions = original[topicIndex].modes.find((group) => group.mode === "tapping").questions
+      .filter(question => !question.id.startsWith("sxc-"));
     assert.equal(questions.length, patterns.length);
     for (const [index, pattern] of patterns.entries()) {
       const question = questions[index];
@@ -261,4 +264,55 @@ test("查找题目按实际所属模式返回，而不是默认当作击拍题",
   } finally {
     group.questions.pop();
   }
+});
+
+test("扒带课的课堂、作业和练习册题按原编号归入对应主题和模式", () => {
+  const lessons = [
+    ["basic-values", "tt"], ["eighth-notes", "tdddd"], // 2.4 和 2.6 同谱
+    ["mixed-values-1", "ttddttdd"], ["rests", "tdddtdd"], ["dotted-quarters", "tdtd"],
+    ["triple-meter", "tddtdd"], ["compound-duple", "tddtdd"],
+    ["sixteenth-notes", "ttddtdd"], ["dotted-eighths", "tddtdd"],
+    [["mixed-values-3", "small-syncopation", "mixed-values-4", "mixed-values-3", "small-syncopation", "eighth-triplets"], "tddtdd"],
+  ];
+  assert.match(catalog.findPresetQuestion("sxc-2-4").question.title, /2\.6/);
+  for (const [lesson, [topic, modes]] of lessons.entries()) {
+    for (const [index, letter] of [...modes].entries()) {
+      const id = `sxc-${lesson + 1}-${index + 1}`;
+      const found = catalog.findPresetQuestion(id);
+      assert.equal(found.topic.id, Array.isArray(topic) ? topic[index] : topic, id);
+      assert.equal(found.mode, letter === "t" ? "tapping" : "dictation", id);
+    }
+  }
+  const workbook = [[3, 3], [6, 6], [6, 6], [6, 6], [6, 0]];
+  for (const [lesson, counts] of workbook.entries()) {
+    for (const [mode, count] of counts.entries()) {
+      for (let number = 1; number <= count; number++) {
+        const id = `sxc-book-${lesson + 1}-${mode ? "d" : "t"}-${number}`;
+        const found = catalog.findPresetQuestion(id);
+        assert.equal(found.topic.id, lessons[lesson][0], id);
+        assert.equal(found.mode, mode ? "dictation" : "tapping", id);
+      }
+    }
+  }
+});
+
+test("同一模式的课程题按谱面去重，听写可作答，试听与击拍目标一致", () => {
+  const seen = new Set();
+  for (const topic of catalog.presetTopics) {
+    for (const { mode, questions } of topic.modes) {
+      for (const { id, exercise } of questions) {
+        if (!id.startsWith("sxc-")) continue;
+        const key = JSON.stringify([mode, exercise]);
+        assert.ok(!seen.has(key), id);
+        seen.add(key);
+        if (mode === "dictation") assert.ok(exercise.measures.every(m => canEditRhythmElements(m.elements)), id);
+        const line = timing.createExerciseTimeline(exercise, 60, undefined, { perfectMs: 50, hitMs: 150 });
+        const audio = timing.createRhythmPlaybackTimeline(exercise.measures.map(m => m.elements), exercise.timeSignature, 60);
+        assert.deepEqual(audio.notes, line.targetTaps.map(tap => ({
+          startOffsetMs: tap.offsetMs, endOffsetMs: line.soundEndOffsetsMs[tap.eventIndex],
+        })), id);
+      }
+    }
+  }
+  assert.equal(seen.size, 105);
 });

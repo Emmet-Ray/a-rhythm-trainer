@@ -9,7 +9,7 @@ import { useVisitState } from "../navigation/usePageNavigation";
 import { useAssistantExerciseTarget, useAssistantPageSection } from "../assistant/assistantContext";
 import type { GeneratedExercise } from "../exercises/GeneratedExercise";
 import type { CustomExercise, ExerciseDraft } from "../exercises/customExercises";
-import { getMeasureTicks, parseRhythmExercise, expandRhythmElements, TICKS_PER_QUARTER, type RhythmElement, type RhythmExercise } from "../rhythm/RhythmModel";
+import { getMeasureTicks, parseRhythmExercise, expandRhythmElements, type RhythmElement, type RhythmExercise } from "../rhythm/RhythmModel";
 import { editorModule } from "./workspaceModules";
 import type { RhythmEditorHandle } from "../practice/RhythmEditor";
 import PracticeSettings, { type PracticeSettingsValue } from "../practice/PracticeSettings";
@@ -178,7 +178,7 @@ export default function ExerciseEditor({ initial, allowTimeSignatureChange = fal
     setNameError(false);
     const invalidMeasure = measures.findIndex(elements => expandRhythmElements(elements).durationTicks !== getMeasureTicks(timeSignature));
     if (invalidMeasure !== -1) {
-      const beats = expandRhythmElements(measures[invalidMeasure]).durationTicks / TICKS_PER_QUARTER;
+      const beats = expandRhythmElements(measures[invalidMeasure]).durationTicks / (getMeasureTicks(timeSignature) / timeSignature.beats);
       setDraft(previous => ({ ...previous, selectedMeasureIndex: invalidMeasure }));
       editorRef.current?.showMessage(`第 ${invalidMeasure + 1} 小节${beats < timeSignature.beats ? `还差 ${timeSignature.beats - beats} 拍` : `超出 ${beats - timeSignature.beats} 拍`}，请修改后保存`);
       return;

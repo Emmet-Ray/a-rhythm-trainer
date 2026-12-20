@@ -26,11 +26,11 @@ const eventOptions = [
   { kind: "rest", noteValue: "sixteenth", label: "十六分休止符" },
 ] as const;
 
-// 当前编辑器只开放四分、八分音符的附点；输入和能力检查遵守相同规则。
+// 当前编辑器只开放二分、四分、八分音符的附点；输入和能力检查遵守相同规则。
 function canToggleDot(event: RhythmElement): event is RhythmEvent {
   return (
     event.kind === "note" &&
-    (event.noteValue === "quarter" || event.noteValue === "eighth")
+    (event.noteValue === "half" || event.noteValue === "quarter" || event.noteValue === "eighth")
   );
 }
 
@@ -110,6 +110,11 @@ export function RhythmEditor({
     [],
   );
   const hasSelectedMeasure = measures[selectedMeasureIndex] !== undefined;
+  const firstEvent = measures[selectedMeasureIndex]?.[0];
+  const previousMeasure = measures[selectedMeasureIndex - 1];
+  const tied = firstEvent?.kind === "note" && !!firstEvent.tieFromPrevious;
+  const canTie = firstEvent?.kind === "note" && previousMeasure?.at(-1)?.kind === "note"
+    && expandRhythmElements(previousMeasure).durationTicks === getMeasureTicks(timeSignature);
   const lastEvent = measures[selectedMeasureIndex]?.at(-1);
   const canToggleLastDot = lastEvent !== undefined && canToggleDot(lastEvent);
   const lastHasDot = lastEvent?.kind !== "triplet" && lastEvent?.dots === 1;
@@ -161,6 +166,15 @@ export function RhythmEditor({
       return;
     setAddEventMessage("");
     onChange(selectedMeasureIndex, measures[selectedMeasureIndex].slice(0, -1));
+  }
+
+  function toggleTie() {
+    if (firstEvent?.kind !== "note" || (!tied && !canTie)) return;
+    const first = { ...firstEvent };
+    if (tied) delete first.tieFromPrevious;
+    else first.tieFromPrevious = true;
+    setAddEventMessage("");
+    onChange(selectedMeasureIndex, [first, ...measures[selectedMeasureIndex].slice(1)]);
   }
 
   function clearSelectedMeasure() {
@@ -251,7 +265,7 @@ export function RhythmEditor({
             </button>
             <button type="button" className="rhythm-editor-dot" aria-label="附点"
               disabled={!canToggleLastDot} aria-pressed={lastHasDot}
-              title="切换当前小节末尾四分或八分音符的附点" onClick={toggleLastDot}>
+              title="切换当前小节末尾二分、四分或八分音符的附点" onClick={toggleLastDot}>
               <RhythmSymbol kind="dot" />
             </button>
           </div>
@@ -285,6 +299,13 @@ export function RhythmEditor({
                   />
                 </button>
               ))}
+            {measures.length > 1 && (
+              <button type="button" className="rhythm-editor-dot" aria-label="跨小节延音"
+                disabled={!tied && !canTie} aria-pressed={tied}
+                title="将本小节首音与上一小节末音连成一个长音" onClick={toggleTie}>
+                延音
+              </button>
+            )}
           </div>
         </div>
 
