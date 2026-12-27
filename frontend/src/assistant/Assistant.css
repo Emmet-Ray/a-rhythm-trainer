@@ -28,18 +28,23 @@
 .conversation-toolbar { display: none; }
 .conversation-error { margin: auto; text-align: center; }
 .conversation-error button { margin-top: 16px; }
-.assistant { display: flex; flex-direction: column; gap: 20px; width: min(100%, 788px); min-width: 0; min-height: 0; margin-inline: auto; padding: 24px; }
+.assistant {
+  --assistant-gutter: 24px;
+  --assistant-inset: calc(max(0px, (100% - 788px) / 2) + var(--assistant-gutter));
+  display: flex; flex: 1; flex-direction: column; gap: 20px; min-width: 0; min-height: 0; padding-block: 24px;
+}
+.assistant > :not(.assistant-log) { margin-inline: var(--assistant-inset); }
 @media (max-width: 1000px) {
   .assistant-workspace { flex-direction: column; }
   .conversation-sidebar { display: none; }
   .conversation-toolbar { display: flex; padding: 8px 16px; }
-  .assistant { padding: 8px 16px 16px; flex: 1; gap: 14px; }
+  .assistant { --assistant-gutter: 16px; padding-block: 8px 16px; gap: 14px; }
 }
 .assistant-welcome { margin: auto auto 8px; text-align: center; }
 .assistant-welcome svg { width: 52px; height: 60px; color: var(--accent); margin-bottom: 12px; }
 .assistant-welcome h1 { font-size: clamp(24px, 4vw, 34px); }
-.assistant > h1 { font-size: 20px; }
-.assistant-log { flex: 1; min-height: 100px; overflow-y: auto; padding-right: 8px; }
+/* 把留白放进滚动区，鼠标在正文两侧也能滚动对话。 */
+.assistant-log { flex: 1; min-height: 100px; overflow-y: auto; padding-inline: var(--assistant-inset) calc(var(--assistant-inset) + 8px); }
 .assistant-log p { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 16px; line-height: 1.8; margin-bottom: 24px; }
 .assistant-log [data-role="user"] { margin-left: auto; width: fit-content; max-width: 85%; background: var(--accent-soft); border-radius: 18px 18px 4px; padding: 10px 16px; }
 .turn-notice { display: flex; align-items: center; gap: 12px; margin: -8px 0 24px; font-size: 14px; overflow-wrap: anywhere; }
@@ -75,11 +80,33 @@
 }
 .exercise-placeholder footer span { width: 76px; height: 40px; border-radius: 8px; background: var(--ds-disabled); }
 .exercise-placeholder footer span + span { width: 106px; }
-.assistant-practice { box-sizing: border-box; width: min(1180px, 94vw); max-height: 92dvh; margin: auto; padding: clamp(16px, 3vw, 36px); overscroll-behavior: contain; border: 1px solid var(--ds-line); border-radius: 22px; background: var(--ds-surface); color: var(--ds-ink); }
+.assistant-practice {
+  --dialog-gutter: 28px;
+  width: min(1280px, 100vw - 64px); max-width: none; height: min(780px, 100dvh - 64px); max-height: none;
+  margin: auto; padding: 0; overflow: auto; overscroll-behavior: contain;
+  border: 1px solid var(--ds-line); border-radius: 20px; background: var(--ds-surface); color: var(--ds-ink);
+  box-shadow: 0 24px 80px #21193633;
+}
 .assistant-practice::backdrop { background: var(--ds-modal-backdrop); }
-.assistant-practice .practice-close { order: 1; margin-left: auto; padding: 8px; width: 40px; min-height: 40px; border-radius: 50%; border: none; background: var(--ds-subtle); box-shadow: none; }
-@media (max-width: 600px) {
-  .assistant-practice .practice-heading-identity { padding-right: 46px; }
-  .assistant-practice .practice-close { position: absolute; right: 14px; top: 20px; }
-  .assistant-practice { width: 100%; max-width: 100%; max-height: 100dvh; border-radius: 16px; }
+.assistant-practice .practice-titlebar {
+  position: sticky; top: 0; z-index: 2; min-height: 92px; margin: 0; padding: 20px var(--dialog-gutter);
+  gap: 16px; border-bottom: 1px solid var(--ds-line); background: var(--ds-surface);
+}
+.assistant-practice .practice-heading-identity { min-height: 0; }
+.assistant-practice .practice-titlebar h1 { width: 100%; font-size: 22px; line-height: 1.4; }
+.assistant-practice .practice-heading-actions { justify-content: flex-end; }
+.assistant-practice .practice-close {
+  order: 1; display: grid; place-items: center; width: 40px; height: 40px; min-height: 40px; padding: 0;
+  border: 0; border-radius: 10px; background: transparent; color: var(--ds-muted); box-shadow: none;
+}
+.assistant-practice .practice-close:hover:not(:disabled) { background: var(--ds-subtle); color: var(--ds-ink); }
+.assistant-practice .practice-close:active:not(:disabled) { transform: none; box-shadow: none; }
+.assistant-practice .practice-layout--training { --practice-gutter: var(--dialog-gutter); }
+@media (max-width: 700px) {
+  .assistant-practice {
+    --dialog-gutter: 16px;
+    width: 100%; height: 100dvh; margin: 0; padding-bottom: env(safe-area-inset-bottom); border: 0; border-radius: 0;
+  }
+  .assistant-practice .practice-titlebar { padding-block: 12px; }
+  .assistant-practice .practice-titlebar h1 { font-size: 18px; }
 }

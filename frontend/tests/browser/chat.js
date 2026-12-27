@@ -37,6 +37,7 @@ async page => {
   await input.fill("下一句草稿");
   releaseFirst();
   await page.waitForURL("**/chat/*", { timeout: 5000 });
+  check(!await page.getByRole("heading", { name: "节奏助手", exact: true }).count(), "对话上方不重复显示助手标题");
   const firstUrl = page.url();
   const firstId = firstUrl.split("/").at(-1);
   check(submissions[0].id === "new" && firstId !== "new", "首轮应使用服务端返回的会话 ID");
@@ -119,6 +120,20 @@ async page => {
   check(await alert.count() === 0, "再次发送应清除错误");
   await send.waitFor();
   check(await sidebar.getByRole("link").first().innerText() === "三连音", "追问不应改变创建顺序");
+  await page.setViewportSize({ width: 1600, height: 540 });
+  const side = await sidebar.boundingBox();
+  const viewport = await log.boundingBox();
+  const y = viewport.y + viewport.height / 2;
+  const composer = await input.boundingBox();
+  const scrollArea = await log.elementHandle();
+  await page.waitForFunction(el => el.scrollTop > 0, scrollArea, { timeout: 2000 });
+  await page.mouse.move(side.x + side.width + 32, y);
+  await page.mouse.wheel(0, -1000);
+  await page.waitForFunction(el => el.scrollTop === 0, scrollArea, { timeout: 2000 });
+  await page.mouse.move(page.viewportSize().width - 32, y);
+  await page.mouse.wheel(0, 1000);
+  await page.waitForFunction(el => el.scrollTop > 0, scrollArea, { timeout: 2000 });
+  check((await input.boundingBox()).y === composer.y && composer.width < viewport.width, "滚动消息时输入框保持原位和阅读宽度");
   await page.setViewportSize({ width: 390, height: 844 });
   const history = page.getByRole("button", { name: "历史对话", exact: true });
   await history.click();

@@ -1,9 +1,14 @@
 import { Check, CircleAlert, LoaderCircle } from "lucide-react";
 import { lazy, Suspense } from "react";
+import { workspaceModule } from "../exercise-workspace/workspaceModules";
 import type { Message } from "./conversations";
 import "../exercises/ExerciseCard.css";
 
-const AssistantExerciseCard = lazy(() => import("./AssistantExerciseCard"));
+const AssistantExerciseCard = lazy(() => {
+  // 首张卡片和练习工作区并行加载，点击时只需挂载浮层。
+  void workspaceModule.preload();
+  return import("./AssistantExerciseCard");
+});
 
 function HistoryStatus({ state }: { state: "pending" | "done" | "failed" }) {
   const Icon = state === "pending" ? LoaderCircle : state === "done" ? Check : CircleAlert;

@@ -1,12 +1,11 @@
 import { Ear, Hand } from "lucide-react";
-import { lazy, memo, Suspense, useContext, useMemo, useState } from "react";
+import { memo, useContext, useMemo, useState } from "react";
 import { ExerciseCard } from "../exercises/ExerciseCard";
 import { PlaybackContext } from "../practice/PlaybackGroup";
 import RhythmPlayback from "../practice/RhythmPlayback";
 import { parseRhythmExercise } from "../rhythm/RhythmModel";
 import type { AssistantExercise } from "./conversations";
-
-const ExerciseDialog = lazy(() => import("./ExerciseDialog"));
+import ExerciseDialog from "./ExerciseDialog";
 
 export default memo(function AssistantExerciseCard({ item, saved }: { item: AssistantExercise; saved: boolean }) {
   const playback = useContext(PlaybackContext);
@@ -31,8 +30,6 @@ export default memo(function AssistantExerciseCard({ item, saved }: { item: Assi
         <Icon size={16} aria-hidden="true" />{dictation ? "开始听写" : "开始击拍"}
       </button>
     </>} />
-    {open && <Suspense fallback={<p role="status">正在打开练习…</p>}>
-      <ExerciseDialog item={{ ...item, exercise }} onClose={() => setOpen(false)} />
-    </Suspense>}
+    {open && <ExerciseDialog item={{ ...item, exercise }} onClose={() => setOpen(false)} />}
   </>;
 });

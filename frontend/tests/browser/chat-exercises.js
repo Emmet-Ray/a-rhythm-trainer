@@ -31,6 +31,7 @@ async page => {
   await button(tapping, "试听").click();
   await button(tapping, "停止试听").waitFor({ timeout: 5000 });
   await start.click();
+  check(await dialog.isVisible(), "首次点击直接打开浮层，聊天中不插入加载提示");
   await dialog.getByRole("region", { name: "击拍训练区" }).waitFor();
   check(page.url() === chatUrl && !reads && !saves.length, "原地练习不重新加载对话或写入题库");
   await page.keyboard.press("l");
@@ -42,9 +43,13 @@ async page => {
   check(!detailReads.length && targets.some(item => item.source === "ai" && item.exerciseId), "AI 练习只请求同题进度");
 
   await start.click();
+  const practiceBounds = await dialog.boundingBox();
   await button(dialog, "编辑").click();
   const name = dialog.getByRole("textbox", { name: "练习名称" });
   await name.fill("击拍题副本");
+  const editBounds = await dialog.boundingBox();
+  check(["x", "y", "width", "height"].every(key => Math.abs(practiceBounds[key] - editBounds[key]) < 1),
+    "切换到编辑时浮层位置和尺寸保持不变");
   await close.click();
   await button(page.getByRole("dialog", { name: "放弃修改" }), "取消").click();
   check(await name.inputValue() === "击拍题副本", "取消关闭时保留编辑内容");
@@ -65,6 +70,7 @@ async page => {
   check(await log.evaluate(el => el.scrollWidth <= el.clientWidth), "窄屏卡片溢出");
   await button(dictation, "开始听写").click();
   await dialog.getByRole("region", { name: "节奏听写区" }).waitFor();
+  check(await dialog.evaluate(el => el.offsetWidth === innerWidth && el.offsetHeight === innerHeight), "手机练习浮层铺满视口");
   check(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth + 1), "窄屏工作区溢出");
   const saved = page.waitForResponse(response =>
     new URL(response.url()).pathname === "/api/local-data/records" &&

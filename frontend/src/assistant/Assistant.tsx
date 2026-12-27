@@ -95,8 +95,7 @@ export default function Assistant({ active, conversationId, onCreated }: Assista
         {empty ? <header className="assistant-welcome">
           <BrandMark />
           <h1>今天想练什么节奏？</h1>
-        </header> : <>
-          <h1>节奏助手</h1>
+        </header> : (
           <div className="assistant-log" role="log" aria-label="对话" ref={log}
             onScroll={({ currentTarget: el }) => {
               follow.current = el.scrollHeight - el.clientHeight - el.scrollTop < 48;
@@ -118,7 +117,7 @@ export default function Assistant({ active, conversationId, onCreated }: Assista
               {status === "submitted" && <p role="status">正在回复…</p>}
             </div>
           </div>
-        </>}
+        )}
         <form className="assistant-composer" onSubmit={event => { event.preventDefault(); send(); }}>
           <textarea ref={input} aria-label="消息" rows={2} placeholder="问一个节奏问题…"
             value={draft} onChange={event => setDraft(event.target.value)}
