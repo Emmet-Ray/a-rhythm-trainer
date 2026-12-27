@@ -1,4 +1,4 @@
-import { DefaultChatTransport, validateUIMessages, type UIMessage } from "ai";
+import { AISDKError, APICallError, DefaultChatTransport, isTextUIPart, validateUIMessages, type UIMessage } from "ai";
 import { useChat } from "@ai-sdk/react";
 import { useRef } from "react";
 import { queryOptions, skipToken, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -18,10 +18,41 @@ async function listConversations({ signal }: { signal: AbortSignal }): Promise<C
 }
 
 type SavedTurn = { conversation_id: string; entry_ids: string[] };
+type TurnNotice = { text: string; kind: "stopped" | "retry" | "rejected" | "unconfirmed" };
 type Message = UIMessage<unknown, {
   "conversation-saved": SavedTurn;
-}>;
+}> & { notice?: TurnNotice };
 type Conversation = { id: string; headId: string; messages: Message[] };
+
+export function messageText(message: Message) {
+  return message.parts.filter(isTextUIPart).map(part => part.text).join("");
+}
+
+const unconfirmed: TurnNotice = { kind: "unconfirmed", text: "无法确认本轮是否已保存，请刷新页面核对历史对话。" };
+
+function failureNotice(error: Error): TurnNotice {
+  if (APICallError.isInstance(error)) {
+    switch (error.statusCode) {
+      case 503:
+        try {
+          if (JSON.parse(error.responseBody ?? "")?.detail?.code === "model_not_configured") {
+            return { kind: "retry", text: "请在后端配置 DEEPSEEK_API_KEY 后重启服务。" };
+          }
+        } catch { /* 代理也可能返回 HTML。 */ }
+        return { kind: "retry", text: "助手服务暂时不可用，请稍后重试。" };
+      case 403: return { kind: "rejected", text: "请求被拒绝，请检查后端允许的访问来源。" };
+      case 404: return { kind: "rejected", text: "对话已不存在，请新建对话。" };
+      case 413: return { kind: "rejected", text: "消息过长，请缩短后再发送。" };
+      case 422: return { kind: "rejected", text: "消息格式有误，请检查后重新发送。" };
+      case 429: return { kind: "retry", text: "请求过于频繁，请稍后重试。" };
+      default: return error.isRetryable ? unconfirmed : { kind: "rejected", text: "请求未被接受，请检查后重试。" };
+    }
+  }
+  // 断线或 SDK 无法解析流时，服务端可能已保存，不能直接重发。
+  if (error instanceof TypeError || AISDKError.isInstance(error)) return unconfirmed;
+  // Adapter 的流式 error 可能包含供应商响应原文。
+  return { kind: "retry", text: "回复失败，本轮未保存。" };
+}
 
 // 服务端拥有历史。只发送本次提问，避免把停止或失败的轮次带入下一次请求。
 const transport = new DefaultChatTransport<Message>({
@@ -31,7 +62,6 @@ const transport = new DefaultChatTransport<Message>({
 });
 
 const conversationKey = (id?: string) => ["conversation", id] as const;
-
 const conversationUrl = (id: string) => `/api/conversations/${encodeURIComponent(id)}`;
 
 type ConversationChange = { action: "rename"; id: string; title: string } | { action: "delete"; id: string };
@@ -76,21 +106,35 @@ export function useConversationChat(active: boolean, conversationId: string | un
     enabled: active && !!conversationId,
     staleTime: Infinity,
   });
-  const saved = useRef<SavedTurn | null>(null);
+  const outcome = useRef<{ id: string; headId: string } | TurnNotice | null>(null);
   const chat = useChat<Message>({
     id: history.data?.id ?? "new",
     messages: history.data?.messages,
     transport,
     onData(part) {
-      if (part.type === "data-conversation-saved") saved.current = part.data;
+      if (part.type !== "data-conversation-saved") return;
+      const headId = part.data.entry_ids.at(-1);
+      if (headId && part.data.conversation_id) outcome.current = { id: part.data.conversation_id, headId };
     },
-    onFinish({ messages }) {
+    onError(error) {
+      outcome.current ??= failureNotice(error);
+    },
+    onFinish({ messages, isAbort, isDisconnect }) {
       // 保存事件先于标题写入。等流结束再刷新列表，只缓存已确认保存的这一轮。
-      const turn = saved.current;
-      saved.current = null;
-      const headId = turn?.entry_ids.at(-1);
-      if (!turn || !headId) return;
-      const id = turn.conversation_id;
+      const turn = outcome.current;
+      outcome.current = null;
+      if (!turn || "kind" in turn) {
+        const notice: TurnNotice = isAbort ? { kind: "stopped", text: "已停止生成" }
+          : isDisconnect ? unconfirmed : turn ?? unconfirmed;
+        // 提示仅附在本地这轮的末条消息上。重试替换原提问时，SDK 会一起移除它。
+        const last = messages.at(-1);
+        if (last) chat.setMessages([...messages.slice(0, -1), { ...last, notice }]);
+        if (notice.kind === "unconfirmed" && !conversationId) {
+          void client.invalidateQueries({ queryKey: conversationList.queryKey });
+        }
+        return;
+      }
+      const { id, headId } = turn;
       client.setQueryData<Conversation>(conversationKey(id), previous => ({
         id, headId, messages: [...(previous?.messages ?? []), ...messages.slice(-2)],
       }));

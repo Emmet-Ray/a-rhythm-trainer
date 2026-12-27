@@ -118,7 +118,7 @@ def test_chat_without_key(monkeypatch):
         assert client.post("/api/chat", json=submit("切分音")).status_code == 403
         response = client.post("/api/chat", headers={"Origin": "http://localhost:5173"}, json=submit("切分音"))
         assert response.status_code == 503
-        assert "DEEPSEEK_API_KEY" in response.text
+        assert response.json()["detail"]["code"] == "model_not_configured"
 
 
 def test_rename_only_changes_title(client):

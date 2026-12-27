@@ -1,7 +1,7 @@
 import { useNavigationType } from "react-router";
-import { useConversationChat } from "./conversations";
+import { messageText, useConversationChat } from "./conversations";
 import { ArrowUp, Ear, Hand, Music2, Square } from "lucide-react";
-import { useContext, useLayoutEffect, useRef, useState } from "react";
+import { Fragment, useContext, useLayoutEffect, useRef, useState } from "react";
 import { conversationPath, VisitsContext } from "../navigation/usePageNavigation";
 import ConversationSidebar from "./ConversationSidebar";
 import { LoadingPlaceholder } from "../ui/LoadingPlaceholder";
@@ -23,7 +23,7 @@ interface AssistantProps {
 export default function Assistant({ active, conversationId, onCreated }: AssistantProps) {
   const visits = useContext(VisitsContext);
   const { chat, history } = useConversationChat(active, conversationId, onCreated);
-  const { messages, sendMessage, status, stop, error } = chat;
+  const { messages, sendMessage, status, stop } = chat;
   const [draft, setDraft] = useState("");
   const input = useRef<HTMLTextAreaElement>(null);
   const log = useRef<HTMLDivElement>(null);
@@ -49,13 +49,18 @@ export default function Assistant({ active, conversationId, onCreated }: Assista
 
   if (!active) return null;
 
-  function send() {
-    const text = draft.trim();
+  function send(text = draft.trim(), messageId?: string) {
     if (!text || busy) return;
     follow.current = true;
-    void sendMessage({ text }, { body: { pydanticAiEntryId: history.data?.headId } });
-    setDraft("");
+    void sendMessage({ text, messageId }, { body: { pydanticAiEntryId: history.data?.headId } });
+    if (!messageId) setDraft("");
     input.current?.focus();
+  }
+
+  function retryLastQuestion() {
+    // 失败的轮次不在服务端历史中，不能用 regenerate。
+    const question = messages.findLast(message => message.role === "user");
+    if (question) send(messageText(question), question.id);
   }
 
   function resetNewChat() {
@@ -86,13 +91,19 @@ export default function Assistant({ active, conversationId, onCreated }: Assista
               follow.current = el.scrollHeight - el.clientHeight - el.scrollTop < 48;
             }}>
             {messages.map(message => {
-              const text = message.parts.map(part => part.type === "text" ? part.text : "").join("");
-              return text && <p key={message.id} data-role={message.role} aria-label={message.role === "user" ? "你" : "节奏助手"}>{text}</p>;
+              const text = messageText(message);
+              const latest = message === messages.at(-1);
+              const notice = message.notice;
+              return <Fragment key={message.id}>
+                {text && <p data-role={message.role} aria-label={message.role === "user" ? "你" : "节奏助手"}>{text}</p>}
+                {notice && <div className="turn-notice">
+                  <span role={!latest || notice.kind === "stopped" ? "status" : "alert"}>{notice.text}</span>
+                  {latest && !busy && notice.kind === "retry" &&
+                    <button type="button" onClick={retryLastQuestion}>重试</button>}
+                </div>}
+              </Fragment>;
             })}
             {status === "submitted" && <p role="status">正在回复…</p>}
-            {error && <p role="alert">{error.message.includes("DEEPSEEK_API_KEY")
-              ? "请在后端配置 DEEPSEEK_API_KEY 后重启服务。"
-              : "助手暂时无法回复，请刷新页面后重试。"}</p>}
           </div>
         </>}
         <form className="assistant-composer" onSubmit={event => { event.preventDefault(); send(); }}>
@@ -107,7 +118,11 @@ export default function Assistant({ active, conversationId, onCreated }: Assista
           <div>
             <span>回复完成后自动保存</span>
             {busy
-              ? <button type="button" aria-label="停止生成" onClick={() => void stop()}><Square size={16} fill="currentColor" /></button>
+              ? <button type="button" aria-label="停止生成" onClick={event => {
+                // 停止后 React 会在本次点击结束前将同一按钮切回 submit，避免误发下一句。
+                event.preventDefault();
+                void stop();
+              }}><Square size={16} fill="currentColor" /></button>
               : <button type="submit" aria-label="发送" disabled={!draft.trim()}><ArrowUp size={22} /></button>}
           </div>
         </form>

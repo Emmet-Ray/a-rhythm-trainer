@@ -17,7 +17,7 @@ Python 版本与依赖以 [pyproject.toml](pyproject.toml)、`uv.lock` 为准。
 
 | 环境变量 | 默认值与用途 |
 | --- | --- |
-| `DEEPSEEK_API_KEY` | 可选，节奏助手使用 DeepSeek Flash。留空时发送消息返回 503，仍可读取已保存的对话。 |
+| `DEEPSEEK_API_KEY` | 可选，节奏助手使用 DeepSeek Flash。留空时发送消息返回 503，响应中的 `detail.code` 为 `model_not_configured`，仍可读取已保存的对话。 |
 | `DATABASE_URL` | `sqlite:///./data/rhythm_trainer.db`；相对启动目录的 SQLite 文件 |
 | `ALLOWED_ORIGINS` | 浏览器来源白名单，完整地址以逗号分隔；默认 localhost/127.0.0.1 的 5173、8000、8080 端口 |
 

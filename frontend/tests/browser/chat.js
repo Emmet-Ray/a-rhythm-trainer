@@ -67,8 +67,13 @@ async page => {
   await page.getByRole("heading", { name: "今天想练什么节奏？" }).waitFor();
   await ask("慢速回复");
   await log.getByText("第一拍", { exact: true }).waitFor({ timeout: 5000 });
+  const requestsBeforeStop = submissions.length;
+  await input.fill("尚未发送的下一句");
   await page.getByRole("button", { name: "停止生成" }).click();
   await send.waitFor({ timeout: 2000 });
+  await log.getByText("已停止生成", { exact: true }).waitFor({ timeout: 2000 });
+  check(await input.inputValue() === "尚未发送的下一句", "停止不应清空正在输入的草稿");
+  check(submissions.length === requestsBeforeStop, "停止不应额外提交草稿");
   check(new URL(page.url()).pathname === "/", "首次回复停止应留在新对话");
   await ask("模拟失败");
   await log.getByRole("alert").waitFor({ timeout: 3000 });
@@ -107,7 +112,8 @@ async page => {
   await ask("模拟失败");
   const alert = page.getByRole("alert");
   await alert.waitFor({ timeout: 5000 });
-  check(await alert.innerText() === "助手暂时无法回复，请刷新页面后重试。", "页面应显示通用错误提示");
+  check(await alert.innerText() === "回复失败，本轮未保存。", "不能展示供应商错误原文");
+  await log.getByRole("button", { name: "重试" }).waitFor({ timeout: 2000 });
   await ask("再试一次");
   await replies.nth(2).waitFor({ timeout: 5000 });
   check(await alert.count() === 0, "再次发送应清除错误");

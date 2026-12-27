@@ -25,7 +25,10 @@ _rhythm_agent = Agent(
 
 def get_rhythm_agent() -> Agent:
     if not os.getenv("DEEPSEEK_API_KEY", "").strip():
-        raise HTTPException(503, "请在后端配置 DEEPSEEK_API_KEY 后重启服务。")
+        raise HTTPException(503, detail={
+            "code": "model_not_configured",
+            "message": "请在后端配置 DEEPSEEK_API_KEY 后重启服务。",
+        })
     return _rhythm_agent
 
 

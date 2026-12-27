@@ -42,6 +42,8 @@
 .assistant-log { flex: 1; min-height: 100px; overflow-y: auto; padding-right: 8px; }
 .assistant-log p { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 16px; line-height: 1.8; margin-bottom: 24px; }
 .assistant-log [data-role="user"] { margin-left: auto; width: fit-content; max-width: 85%; background: var(--accent-soft); border-radius: 18px 18px 4px; padding: 10px 16px; }
+.turn-notice { display: flex; align-items: center; gap: 12px; margin: -8px 0 24px; font-size: 14px; overflow-wrap: anywhere; }
+.assistant .turn-notice button { flex: none; min-height: 36px; padding: 6px 14px; border-radius: 18px; box-shadow: none; font-size: 14px; }
 .assistant-log [role="alert"] { color: var(--ds-error); }
 .assistant-log [role="status"] { color: var(--muted); }
 .assistant-composer { padding: 16px 14px 12px 20px; border: 1px solid var(--line); border-radius: 22px; box-shadow: 0 4px 18px color-mix(in srgb, var(--ds-ink) 7%, transparent); }
