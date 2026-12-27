@@ -4,14 +4,14 @@ async page => {
   const submissions = [];
   let detailReads = 0;
   page.on("request", request => {
-    if (new URL(request.url()).pathname.startsWith("/api/conversations/")) detailReads++;
-    if (new URL(request.url()).pathname === "/api/chat") submissions.push(request.postDataJSON());
+    if (new URL(request.url()).pathname.startsWith("/api/assistant/conversations/")) detailReads++;
+    if (new URL(request.url()).pathname === "/api/assistant/chat") submissions.push(request.postDataJSON());
   });
   // 控制首轮返回的时机，避免依赖模型延迟或定时等待。
   async function holdNextReply() {
     let release;
     const gate = new Promise(resolve => { release = resolve; });
-    await page.route("**/api/chat", async route => {
+    await page.route("**/api/assistant/chat", async route => {
       await gate;
       await route.continue();
     }, { times: 1 });
@@ -139,11 +139,11 @@ async page => {
   check(!/第一拍|慢速回复|模拟失败/.test(saved), "停止或失败的轮次不应持久化");
   check(saved.includes("举个例子") && saved.includes("再试一次"), "追问历史不完整");
 
-  await page.route("**/api/conversations/*", route => route.fulfill({ status: 503 }));
+  await page.route("**/api/assistant/conversations/*", route => route.fulfill({ status: 503 }));
   await page.reload();
   const retry = page.getByRole("button", { name: "重新加载" });
   await retry.waitFor({ timeout: 5000 });
-  await page.unroute("**/api/conversations/*");
+  await page.unroute("**/api/assistant/conversations/*");
   await retry.click();
   await replies.nth(2).waitFor({ timeout: 5000 });
   await page.goto(new URL("/chat/missing", page.url()).href);

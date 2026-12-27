@@ -6,7 +6,7 @@ async page => {
   let reads = 0;
   page.on("request", request => {
     const path = new URL(request.url()).pathname;
-    if (path.startsWith("/api/conversations/")) reads++;
+    if (path.startsWith("/api/assistant/conversations/")) reads++;
     if (path === "/api/custom-exercises" && request.method() === "POST") saves.push(request.postDataJSON());
     if (path === "/api/local-data/records/lookup") lookups.push(request.postDataJSON());
   });
@@ -67,7 +67,7 @@ async page => {
   await button(dialog, "查看答案").click();
   await button(dialog, "返回作答").waitFor();
   // 模拟工具整理过谱面的情况。历史中模型只提交了一小节，工具最终返回两小节。
-  await page.route("**/api/conversations/*", async route => {
+  await page.route("**/api/assistant/conversations/*", async route => {
     const response = await route.fetch();
     const json = await response.json();
     const card = json.messages.flatMap(message => message.parts).find(part => part.type === "tool-create_rhythm_exercise");

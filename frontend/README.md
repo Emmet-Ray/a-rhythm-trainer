@@ -133,7 +133,7 @@ uv run --locked --no-env-file uvicorn main:app --host 127.0.0.1 --port 8017
 Docker 启动见 [项目 README](../README.md#快速启动docker)。手动部署以 [nginx.conf](nginx.conf) 为路由参考：
 
 - 发布 `dist/`，普通页面路径回退到 `index.html`，保证直接打开和刷新子页面可用。
-- `/api/` 转发后端。仅对 `/api/chat` 设置 `proxy_buffering off`，让聊天回复分段到达浏览器。
+- `/api/` 转发后端。仅对 `/api/assistant/chat` 设置 `proxy_buffering off`，让聊天回复分段到达浏览器。
 - `/content/preset-exercises.json` 独立提供真实 JSON；题库不在 `dist/`，详见题库发布说明。
 - 静态资源、API 与题库不能落入页面回退；开发代理配置不会随构建产物部署。
 

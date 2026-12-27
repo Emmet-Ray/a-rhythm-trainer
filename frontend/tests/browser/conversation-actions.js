@@ -18,7 +18,7 @@ async page => {
     await row(path).getByRole("button", { name: /管理对话/ }).click({ timeout: 4000 });
     await dialog("对话操作").getByRole("button", { name }).click({ timeout: 4000 });
   };
-  const failOnce = path => page.route("**/api/conversations/" + path.split("/").at(-1),
+  const failOnce = path => page.route("**/api/assistant/conversations/" + path.split("/").at(-1),
     route => route.fulfill({ status: 503 }), { times: 1 });
 
   await page.setViewportSize({ width: 1280, height: 800 });

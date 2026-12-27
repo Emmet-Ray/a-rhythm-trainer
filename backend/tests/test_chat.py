@@ -10,6 +10,9 @@ from api.assistant import get_rhythm_agent
 from assistant import create_rhythm_agent, create_rhythm_exercise
 from main import create_app
 
+CHAT_URL = "/api/assistant/chat"
+CONVERSATIONS_URL = "/api/assistant/conversations"
+
 
 async def respond(messages, info):
     part = messages[-1].parts[-1]
@@ -84,8 +87,8 @@ def test_conversation_survives_restart_without_key(monkeypatch, tmp_path):
     monkeypatch.delenv("DEEPSEEK_API_KEY", raising=False)
     with TestClient(create_chat_app(), headers={"Origin": "http://localhost:5173"}) as client:
         assert not (tmp_path / "instance.conversations.db").exists()
-        assert client.get("/api/conversations").json() == []
-        response = client.post("/api/chat", json=submit("切分音"))
+        assert client.get(CONVERSATIONS_URL).json() == []
+        response = client.post(CHAT_URL, json=submit("切分音"))
         assert response.headers["x-vercel-ai-ui-message-stream"] == "v1"
         assert response.text.rstrip().endswith("data: [DONE]")
         conversation_id = saved_id(response)
@@ -93,36 +96,36 @@ def test_conversation_survives_restart_without_key(monkeypatch, tmp_path):
         assert (tmp_path / "instance.conversations.db").is_file()
 
     with TestClient(create_app()) as restarted:
-        assert restarted.get("/api/conversations").json()[0]["id"] == conversation_id
-        response = restarted.get(f"/api/conversations/{conversation_id}")
+        assert restarted.get(CONVERSATIONS_URL).json()[0]["id"] == conversation_id
+        response = restarted.get(f"{CONVERSATIONS_URL}/{conversation_id}")
         assert [m["role"] for m in response.json()["messages"]] == ["user", "assistant"]
-        assert restarted.get("/api/conversations/another").status_code == 404
+        assert restarted.get(f"{CONVERSATIONS_URL}/another").status_code == 404
 
 
 def test_newest_conversation_first_even_after_follow_up(client):
     question = "  切分音  \n " + "很长的问题" * 10
-    first_id = saved_id(client.post("/api/chat", json=submit(question)))
-    second_id = saved_id(client.post("/api/chat", json=submit("三连音")))
-    summaries = client.get("/api/conversations").json()
+    first_id = saved_id(client.post(CHAT_URL, json=submit(question)))
+    second_id = saved_id(client.post(CHAT_URL, json=submit("三连音")))
+    summaries = client.get(CONVERSATIONS_URL).json()
     assert first_id != second_id
     assert [item["id"] for item in summaries] == [second_id, first_id]
     assert summaries[0]["createdAt"] >= summaries[1]["createdAt"]
     assert summaries[1]["title"] == ("切分音 " + "很长的问题" * 10)[:40]
-    assert saved_id(client.post("/api/chat", json=submit("再解释一下", "2", first_id))) == first_id
-    assert client.get("/api/conversations").json() == summaries
+    assert saved_id(client.post(CHAT_URL, json=submit("再解释一下", "2", first_id))) == first_id
+    assert client.get(CONVERSATIONS_URL).json() == summaries
 
 
 def test_follow_up_uses_stored_history_and_only_saves_completed_turns(client):
-    client.post("/api/chat", json=submit("模拟失败"))
-    assert client.get("/api/conversations").json() == []
-    conversation_id = saved_id(client.post("/api/chat", json=submit("切分音")))
-    url = f"/api/conversations/{conversation_id}"
+    client.post(CHAT_URL, json=submit("模拟失败"))
+    assert client.get(CONVERSATIONS_URL).json() == []
+    conversation_id = saved_id(client.post(CHAT_URL, json=submit("切分音")))
+    url = f"{CONVERSATIONS_URL}/{conversation_id}"
     first = client.get(url).json()
-    client.post("/api/chat", json=submit("模拟失败", "2", conversation_id))
+    client.post(CHAT_URL, json=submit("模拟失败", "2", conversation_id))
     assert client.get(url).json() == first
 
     def follow_up(question, message_id):
-        return client.post("/api/chat", json={
+        return client.post(CHAT_URL, json={
             **submit(question, message_id, conversation_id), "pydanticAiEntryId": first["headId"],
         })
 
@@ -136,58 +139,58 @@ def test_follow_up_uses_stored_history_and_only_saves_completed_turns(client):
 
 
 def test_invalid_chat_request(client):
-    assert client.post("/api/chat", json=submit("问题", conversation_id="missing")).status_code == 404
-    response = client.post("/api/chat", json={"trigger": "submit-message", "id": "new", "messages": [42]})
+    assert client.post(CHAT_URL, json=submit("问题", conversation_id="missing")).status_code == 404
+    response = client.post(CHAT_URL, json={"trigger": "submit-message", "id": "new", "messages": [42]})
     assert response.status_code == 422
-    assert client.get("/api/conversations").json() == []
+    assert client.get(CONVERSATIONS_URL).json() == []
 
 
 def test_chat_without_key(monkeypatch):
     monkeypatch.delenv("DEEPSEEK_API_KEY", raising=False)
     with TestClient(create_app()) as client:
-        assert client.post("/api/chat", json=submit("切分音")).status_code == 403
-        response = client.post("/api/chat", headers={"Origin": "http://localhost:5173"}, json=submit("切分音"))
+        assert client.post(CHAT_URL, json=submit("切分音")).status_code == 403
+        response = client.post(CHAT_URL, headers={"Origin": "http://localhost:5173"}, json=submit("切分音"))
         assert response.status_code == 503
         assert response.json()["detail"]["code"] == "model_not_configured"
 
 
 def test_rename_only_changes_title(client):
-    conversation_id = saved_id(client.post("/api/chat", json=submit("原题")))
-    url = f"/api/conversations/{conversation_id}"
+    conversation_id = saved_id(client.post(CHAT_URL, json=submit("原题")))
+    url = f"{CONVERSATIONS_URL}/{conversation_id}"
     history = client.get(url).json()
-    saved_id(client.post("/api/chat", json=submit("另一题")))
-    summaries = client.get("/api/conversations").json()
+    saved_id(client.post(CHAT_URL, json=submit("另一题")))
+    summaries = client.get(CONVERSATIONS_URL).json()
     for title in ("   ", "长" * 41):
         assert client.patch(url, json={"title": title}).status_code == 422
     assert client.patch(url, json={"title": "  练习切分音  "}).status_code == 204
     summaries[1]["title"] = "练习切分音"
-    assert client.get("/api/conversations").json() == summaries
+    assert client.get(CONVERSATIONS_URL).json() == summaries
     assert client.get(url).json() == history
-    client.post("/api/chat", json={**submit("追问", "2", conversation_id), "pydanticAiEntryId": history["headId"]})
-    assert client.get("/api/conversations").json() == summaries
+    client.post(CHAT_URL, json={**submit("追问", "2", conversation_id), "pydanticAiEntryId": history["headId"]})
+    assert client.get(CONVERSATIONS_URL).json() == summaries
     assert len(client.get(url).json()["messages"]) == 4
 
 
 def test_delete_removes_only_selected_conversation(client):
-    first_id = saved_id(client.post("/api/chat", json=submit("切分音")))
-    second_id = saved_id(client.post("/api/chat", json=submit("休止符")))
-    url = f"/api/conversations/{first_id}"
+    first_id = saved_id(client.post(CHAT_URL, json=submit("切分音")))
+    second_id = saved_id(client.post(CHAT_URL, json=submit("休止符")))
+    url = f"{CONVERSATIONS_URL}/{first_id}"
     assert client.delete(url, headers={"Origin": "https://other.example"}).status_code == 403
     assert client.get(url).status_code == 200
     assert client.delete(url).status_code == 204
     assert client.delete(url).status_code == 204
     assert client.get(url).status_code == 404
     assert client.patch(url, json={"title": "已删除"}).status_code == 404
-    assert client.post("/api/chat", json=submit("追问", "2", first_id)).status_code == 404
-    assert [item["id"] for item in client.get("/api/conversations").json()] == [second_id]
-    assert client.get(f"/api/conversations/{second_id}").status_code == 200
+    assert client.post(CHAT_URL, json=submit("追问", "2", first_id)).status_code == 404
+    assert [item["id"] for item in client.get(CONVERSATIONS_URL).json()] == [second_id]
+    assert client.get(f"{CONVERSATIONS_URL}/{second_id}").status_code == 200
 
 
 def test_exercises_survive_follow_up_and_reload(client):
-    first = client.post("/api/chat", json=submit("出一道击拍题"))
+    first = client.post(CHAT_URL, json=submit("出一道击拍题"))
     conversation_id = saved_id(first)
-    url = f"/api/conversations/{conversation_id}"
-    second = client.post("/api/chat", json={
+    url = f"{CONVERSATIONS_URL}/{conversation_id}"
+    second = client.post(CHAT_URL, json={
         **submit("出一道听写题", "2", conversation_id), "pydanticAiEntryId": client.get(url).json()["headId"],
     })
     assert saved_id(second) == conversation_id
@@ -213,9 +216,9 @@ def test_exercises_survive_follow_up_and_reload(client):
 
 
 def test_incomplete_measure_requires_correction(client):
-    response = client.post("/api/chat", json=submit("先出一道缺拍的题"))
+    response = client.post(CHAT_URL, json=submit("先出一道缺拍的题"))
     conversation_id = saved_id(response)
-    messages = client.get(f"/api/conversations/{conversation_id}").json()["messages"]
+    messages = client.get(f"{CONVERSATIONS_URL}/{conversation_id}").json()["messages"]
     assert "恰好 2 拍" in next(stream_events(response, "tool-input-error"))["errorText"]
     card, = [part for message in messages for part in message["parts"] if part.get("state") == "output-available"]
     result, = stream_events(response, "tool-output-available")

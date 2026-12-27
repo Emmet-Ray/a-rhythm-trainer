@@ -6,11 +6,11 @@ async page => {
   const retry = log.getByRole("button", { name: "重试", exact: true });
   const requests = [];
   page.on("request", request => {
-    if (new URL(request.url()).pathname === "/api/chat") requests.push(request.postDataJSON());
+    if (new URL(request.url()).pathname === "/api/assistant/chat") requests.push(request.postDataJSON());
   });
   const fail = async (text, handler, expected) => {
     const count = requests.length;
-    await page.route("**/api/chat", handler, { times: 1 });
+    await page.route("**/api/assistant/chat", handler, { times: 1 });
     await input.fill(text);
     await input.press("Enter");
     await log.getByRole("alert").filter({ hasText: expected }).waitFor({ timeout: 3000 });

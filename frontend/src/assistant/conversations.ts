@@ -4,6 +4,8 @@ import { useChat } from "@ai-sdk/react";
 import { useRef } from "react";
 import { queryOptions, skipToken, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
+const conversationsUrl = "/api/assistant/conversations";
+
 export const conversationList = queryOptions({
   queryKey: ["conversations"],
   queryFn: listConversations,
@@ -13,7 +15,7 @@ export const conversationList = queryOptions({
 export type ConversationSummary = { id: string; title: string; createdAt: string };
 
 async function listConversations({ signal }: { signal: AbortSignal }): Promise<ConversationSummary[]> {
-  const response = await fetch("/api/conversations", { signal });
+  const response = await fetch(conversationsUrl, { signal });
   if (!response.ok) throw new Error("无法读取对话列表");
   return response.json();
 }
@@ -60,13 +62,14 @@ function failureNotice(error: Error): TurnNotice {
 
 // 服务端拥有历史。只发送本次提问，避免把停止或失败的轮次带入下一次请求。
 const transport = new DefaultChatTransport<Message>({
+  api: "/api/assistant/chat",
   prepareSendMessagesRequest: ({ id, trigger, messages, body }) => ({
     body: { ...body, id, trigger, messages: messages.slice(-1) },
   }),
 });
 
 const conversationKey = (id?: string) => ["conversation", id] as const;
-const conversationUrl = (id: string) => `/api/conversations/${encodeURIComponent(id)}`;
+const conversationUrl = (id: string) => `${conversationsUrl}/${encodeURIComponent(id)}`;
 
 type ConversationChange = { action: "rename"; id: string; title: string } | { action: "delete"; id: string };
 

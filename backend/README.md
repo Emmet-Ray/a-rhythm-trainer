@@ -46,21 +46,21 @@ Docker 将数据库保存在 `backend-data` 卷的 `/var/lib/rhythm-trainer`；�
 
 | 接口族 | 源码入口 |
 | --- | --- |
-| 节奏助手 | [模型与出题工具](assistant.py)、[流式对话](api/assistant.py)、[会话历史](api/conversations.py) |
+| 节奏助手 | [模型与出题工具](assistant.py)、[流式对话与会话管理](api/assistant.py) |
 | 自定义题库 | [api/custom_exercises.py](api/custom_exercises.py) |
 | 练习记录与本地数据管理 | [api/local_data.py](api/local_data.py) |
 
-`POST /api/chat` 使用 Vercel AI SDK 7 的消息和流式响应格式。浏览器只提交当前提问。首轮请求使用 `id: "new"`，后端由 Pydantic AI 分配正式 ID，并通过 `data-conversation-saved` 事件返回。追问使用正式 ID，指定不存在的会话会返回 404。Pydantic AI 适配器从会话库加载历史并将上下文发给 DeepSeek。回复成功后整轮保存，失败或中途停止的轮次不写入历史。422 响应可能包含输入内容，流式错误可能包含上游异常原文。请勿提交敏感信息。
+`POST /api/assistant/chat` 使用 Vercel AI SDK 7 的消息和流式响应格式。浏览器只提交当前提问。首轮请求使用 `id: "new"`，后端由 Pydantic AI 分配正式 ID，并通过 `data-conversation-saved` 事件返回。追问使用正式 ID，指定不存在的会话会返回 404。Pydantic AI 适配器从会话库加载历史并将上下文发给 DeepSeek。回复成功后整轮保存，失败或中途停止的轮次不写入历史。422 响应可能包含输入内容，流式错误可能包含上游异常原文。请勿提交敏感信息。
 
 助手用 `create_rhythm_exercise` 工具生成击拍或听写练习。Pydantic AI 根据嵌套的谱面模型生成工具参数 Schema，结构或音乐规则校验失败时会将错误反馈给模型。工具成功后返回练习 ID、模式、题名和校验后的完整谱面。卡片只使用成功结果。Vercel AI Adapter 随对话保存和恢复工具输入与结果，听写答案也在会话数据中。
 
-`GET /api/conversations` 按创建时间倒序返回会话摘要。首轮成功保存后，标题取首次提问合并空白后的前 40 个字符，创建时间以首轮请求开始时间为准，存入 Harness 会话的 `metadata.created_at`。追问不修改标题或创建时间。
+`GET /api/assistant/conversations` 按创建时间倒序返回会话摘要。首轮成功保存后，标题取首次提问合并空白后的前 40 个字符，创建时间以首轮请求开始时间为准，存入 Harness 会话的 `metadata.created_at`。追问不修改标题或创建时间。
 
-`GET /api/conversations/{conversation_id}` 返回当前历史和最后一条存储记录的 ID，不存在时返回 404。后续提问通过 `pydanticAiEntryId` 携带读取或上次保存时的记录 ID。如果另一个标签页已续写对话，适配器会拒绝过期请求，刷新页面后再提问。
+`GET /api/assistant/conversations/{conversation_id}` 返回当前历史和最后一条存储记录的 ID，不存在时返回 404。后续提问通过 `pydanticAiEntryId` 携带读取或上次保存时的记录 ID。如果另一个标签页已续写对话，适配器会拒绝过期请求，刷新页面后再提问。
 
-`PATCH /api/conversations/{conversation_id}` 仅修改 `title`，去除首尾空白后须为 1 至 40 个字符。修改成功返回 204，会话不存在时返回 404。改名保留原有创建时间和历史版本。
+`PATCH /api/assistant/conversations/{conversation_id}` 仅修改 `title`，去除首尾空白后须为 1 至 40 个字符。修改成功返回 204，会话不存在时返回 404。改名保留原有创建时间和历史版本。
 
-`DELETE /api/conversations/{conversation_id}` 删除指定会话。删除成功或会话已不存在均返回 204。已删除的会话无法通过追问重新创建。
+`DELETE /api/assistant/conversations/{conversation_id}` 删除指定会话。删除成功或会话已不存在均返回 204。已删除的会话无法通过追问重新创建。
 
 聊天、题库和练习记录接口共用来源校验。请求携带 `Origin` 时必须只有一个值，格式合法且与白名单精确匹配。缺少 `Origin` 时，仅放行未标记为 `Sec-Fetch-Site: cross-site` 的 GET、HEAD、OPTIONS 请求。校验失败返回 403。
 
