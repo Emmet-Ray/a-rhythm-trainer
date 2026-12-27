@@ -12,9 +12,18 @@
 .conversation-sidebar[data-collapsed="true"] .new-chat { font-size: 0; gap: 0; }
 .conversation-list { overflow-y: auto; min-height: 0; font-size: 14px; }
 .conversation-list p { padding: 20px 8px; color: var(--muted); text-align: center; }
-.conversation-list a { display: block; padding: 12px 10px; border-radius: 9px; color: inherit; text-decoration: none; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.conversation-list a:hover { background: var(--ds-surface); }
-.conversation-list a[aria-current] { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+.conversation-row { display: flex; align-items: center; border-radius: 9px; }
+.conversation-row:hover { background: var(--ds-surface); }
+.conversation-row:has([aria-current]) { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+.conversation-row a { flex: 1; padding: 12px 0 12px 10px; color: inherit; text-decoration: none; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.conversation-row :is(.conversation-options, .conversation-actions button) { display: flex; flex: none; align-items: center; justify-content: center; padding: 0; min-height: 40px; width: 40px; border: none; background: transparent; color: var(--muted); box-shadow: none; }
+.conversation-row .conversation-options[data-state="open"] { color: var(--accent); }
+.conversation-actions { z-index: 2; padding: 4px; border: 1px solid var(--line); border-radius: 12px; background: var(--ds-surface); box-shadow: 0 6px 24px #0002; }
+.conversation-row .conversation-actions button { width: 132px; justify-content: flex-start; padding-inline: 12px; gap: 10px; color: var(--ds-ink); font-size: 14px; font-weight: 500; }
+.conversation-row .conversation-actions .delete-conversation { color: var(--ds-error); }
+@media (min-width: 1001px) and (hover: hover) and (pointer: fine) {
+  .conversation-row:not(:hover, :focus-within) .conversation-options[data-state="closed"] { opacity: 0; }
+}
 .conversation-list a[aria-disabled], .assistant-workspace .new-chat:disabled { cursor: not-allowed; opacity: .6; }
 .conversation-toolbar { display: none; }
 .conversation-error { margin: auto; text-align: center; }

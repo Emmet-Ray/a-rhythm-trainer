@@ -1,7 +1,7 @@
 import { DefaultChatTransport, validateUIMessages, type UIMessage } from "ai";
 import { useChat } from "@ai-sdk/react";
 import { useRef } from "react";
-import { queryOptions, skipToken, useQuery, useQueryClient } from "@tanstack/react-query";
+import { queryOptions, skipToken, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 export const conversationList = queryOptions({
   queryKey: ["conversations"],
@@ -9,7 +9,7 @@ export const conversationList = queryOptions({
   staleTime: 30_000,
 });
 
-type ConversationSummary = { id: string; title: string; createdAt: string };
+export type ConversationSummary = { id: string; title: string; createdAt: string };
 
 async function listConversations({ signal }: { signal: AbortSignal }): Promise<ConversationSummary[]> {
   const response = await fetch("/api/conversations", { signal });
@@ -32,8 +32,35 @@ const transport = new DefaultChatTransport<Message>({
 
 const conversationKey = (id?: string) => ["conversation", id] as const;
 
+const conversationUrl = (id: string) => `/api/conversations/${encodeURIComponent(id)}`;
+
+type ConversationChange = { action: "rename"; id: string; title: string } | { action: "delete"; id: string };
+
+export function useConversationChange() {
+  const client = useQueryClient();
+  return useMutation({
+    async mutationFn(change: ConversationChange) {
+      const response = await fetch(conversationUrl(change.id), change.action === "delete" ? { method: "DELETE" } : {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ title: change.title }),
+      });
+      if (response.status === 404) throw new Error("对话已不存在，请刷新页面。");
+      if (!response.ok) throw new Error(change.action === "delete" ? "删除失败，请重试。" : "保存失败，请重试。");
+    },
+    async onSuccess(_, change) {
+      // 防止较早发出的列表请求覆盖本次写入。
+      await client.cancelQueries({ queryKey: conversationList.queryKey });
+      client.setQueryData(conversationList.queryKey, list => change.action === "delete"
+        ? list?.filter(item => item.id !== change.id)
+        : list?.map(item => item.id === change.id ? { ...item, title: change.title } : item));
+      if (change.action === "delete") client.removeQueries({ queryKey: conversationKey(change.id) });
+    },
+  });
+}
+
 async function loadConversation(id: string, signal: AbortSignal): Promise<Conversation | null> {
-  const response = await fetch(`/api/conversations/${encodeURIComponent(id)}`, { signal });
+  const response = await fetch(conversationUrl(id), { signal });
   if (response.status === 404) return null;
   if (!response.ok) throw new Error("无法读取对话");
   const { headId, messages } = await response.json();

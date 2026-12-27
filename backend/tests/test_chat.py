@@ -119,3 +119,35 @@ def test_chat_without_key(monkeypatch):
         response = client.post("/api/chat", headers={"Origin": "http://localhost:5173"}, json=submit("切分音"))
         assert response.status_code == 503
         assert "DEEPSEEK_API_KEY" in response.text
+
+
+def test_rename_only_changes_title(client):
+    conversation_id = saved_id(client.post("/api/chat", json=submit("原题")))
+    url = f"/api/conversations/{conversation_id}"
+    history = client.get(url).json()
+    saved_id(client.post("/api/chat", json=submit("另一题")))
+    summaries = client.get("/api/conversations").json()
+    for title in ("   ", "长" * 41):
+        assert client.patch(url, json={"title": title}).status_code == 422
+    assert client.patch(url, json={"title": "  练习切分音  "}).status_code == 204
+    summaries[1]["title"] = "练习切分音"
+    assert client.get("/api/conversations").json() == summaries
+    assert client.get(url).json() == history
+    client.post("/api/chat", json={**submit("追问", "2", conversation_id), "pydanticAiEntryId": history["headId"]})
+    assert client.get("/api/conversations").json() == summaries
+    assert len(client.get(url).json()["messages"]) == 4
+
+
+def test_delete_removes_only_selected_conversation(client):
+    first_id = saved_id(client.post("/api/chat", json=submit("切分音")))
+    second_id = saved_id(client.post("/api/chat", json=submit("休止符")))
+    url = f"/api/conversations/{first_id}"
+    assert client.delete(url, headers={"Origin": "https://other.example"}).status_code == 403
+    assert client.get(url).status_code == 200
+    assert client.delete(url).status_code == 204
+    assert client.delete(url).status_code == 204
+    assert client.get(url).status_code == 404
+    assert client.patch(url, json={"title": "已删除"}).status_code == 404
+    assert client.post("/api/chat", json=submit("追问", "2", first_id)).status_code == 404
+    assert [item["id"] for item in client.get("/api/conversations").json()] == [second_id]
+    assert client.get(f"/api/conversations/{second_id}").status_code == 200

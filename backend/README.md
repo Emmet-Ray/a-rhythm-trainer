@@ -56,6 +56,10 @@ Docker 将数据库保存在 `backend-data` 卷的 `/var/lib/rhythm-trainer`；�
 
 `GET /api/conversations/{conversation_id}` 返回当前历史和最后一条存储记录的 ID，不存在时返回 404。后续提问通过 `pydanticAiEntryId` 携带读取或上次保存时的记录 ID。如果另一个标签页已续写对话，适配器会拒绝过期请求，刷新页面后再提问。
 
+`PATCH /api/conversations/{conversation_id}` 仅修改 `title`，去除首尾空白后须为 1 至 40 个字符。修改成功返回 204，会话不存在时返回 404。改名保留原有创建时间和历史版本。
+
+`DELETE /api/conversations/{conversation_id}` 删除指定会话。删除成功或会话已不存在均返回 204。已删除的会话无法通过追问重新创建。
+
 聊天、题库和练习记录接口共用来源校验。请求携带 `Origin` 时必须只有一个值，格式合法且与白名单精确匹配。缺少 `Origin` 时，仅放行未标记为 `Sec-Fetch-Site: cross-site` 的 GET、HEAD、OPTIONS 请求。校验失败返回 403。
 
 命令行和脚本调用写接口也要带上允许的来源，例如在默认开发环境下给 curl 添加 `-H 'Origin: http://localhost:5173'`。来源校验不验证用户身份，开放访问会共用实例数据，也会消耗配置的模型额度。

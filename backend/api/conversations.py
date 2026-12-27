@@ -1,9 +1,10 @@
 import logging
 import sqlite3
 from datetime import datetime
+from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 from pydantic_ai import AgentRunResult, UserError, UserPromptPart
 from pydantic_ai.conversation_store import ConversationStore
 from pydantic_ai.ui.vercel_ai import VercelAIAdapter
@@ -12,6 +13,12 @@ from api.dependencies import get_conversation_store
 from api.http_policy import OriginCheckedRoute
 
 router = APIRouter(prefix="/api/conversations", route_class=OriginCheckedRoute)
+TITLE_LIMIT = 40
+
+
+class RenameConversation(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    title: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=TITLE_LIMIT)]
 
 
 class ConversationSummary(BaseModel):
@@ -31,7 +38,7 @@ async def initialize_conversation(
     try:
         await conversation_store.update(
             result.conversation_id,
-            title=" ".join(question.split())[:40] or "新对话",
+            title=" ".join(question.split())[:TITLE_LIMIT] or "新对话",
             metadata={"created_at": created_at.isoformat()},
             expected_title=None,
         )
@@ -64,3 +71,23 @@ async def get_conversation(
         "headId": entries[-1].id,
         "messages": VercelAIAdapter.dump_messages([entry.message for entry in entries], sdk_version=7),
     }
+
+
+@router.patch("/{conversation_id}", status_code=204)
+async def rename_conversation(
+    conversation_id: str,
+    body: RenameConversation,
+    conversation_store: ConversationStore = Depends(get_conversation_store),
+) -> None:
+    try:
+        await conversation_store.update(conversation_id, title=body.title)
+    except UserError as error:
+        raise HTTPException(404, "会话不存在。") from error
+
+
+@router.delete("/{conversation_id}", status_code=204)
+async def delete_conversation(
+    conversation_id: str,
+    conversation_store: ConversationStore = Depends(get_conversation_store),
+) -> None:
+    await conversation_store.delete(conversation_id)

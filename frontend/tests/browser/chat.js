@@ -97,6 +97,7 @@ async page => {
   await ask("慢速回复");
   await log.getByText("第一拍", { exact: true }).waitFor({ timeout: 5000 });
   check(await second.getAttribute("aria-disabled") === "true", "生成期间应禁用会话切换");
+  check(await sidebar.getByRole("button", { name: /管理对话/ }).first().isDisabled(), "生成期间应禁用对话管理");
   await page.goBack();
   await page.getByRole("dialog", { name: "正在生成回复" }).getByText("知道了").click();
   await page.waitForURL(firstUrl);
