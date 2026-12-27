@@ -59,7 +59,7 @@ def test_origin_rejected_before_body_parsing(method, path):
 
 @pytest.mark.parametrize("method,path,body", [
     ("POST", "/api/custom-exercises", {"name": "private-input"}),
-    ("POST", "/api/local-data/records/lookup", {"exerciseId": "private-input"}),
+    ("POST", "/api/local-data/records/progress", {"targets": [{"exerciseId": "private-input"}]}),
 ])
 def test_request_validation_does_not_echo_input(method, path, body):
     with TestClient(create_app(), headers={"Origin": "http://localhost:5173"}) as client:

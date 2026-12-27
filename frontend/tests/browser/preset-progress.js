@@ -12,7 +12,7 @@ async page => {
     const questions = mode => topics.flatMap(topic => topic.modes.find(group => group.mode === mode)?.questions ?? []);
     const taps = questions('tapping'), dictations = topics[0].modes.find(group => group.mode === 'dictation').questions;
     const at = new Date().toISOString();
-    const save = (question, mode, attempts) => createPracticeRecordWriter()({
+    const save = (question, mode, attempts) => createPracticeRecordWriter().save({
       id: crypto.randomUUID(), source: 'preset', exerciseId: question.id, title: question.title,
       mode, exercise: question.exercise, startedAt: at, updatedAt: at, attempts,
     });

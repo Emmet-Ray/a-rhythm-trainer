@@ -15,7 +15,7 @@ async page => {
     let json = { status: 'unavailable' };
     if (url.pathname.includes('/custom-exercises/')) json = { id: url.pathname.split('/').at(-1), name: '自由起点测试', mode: 'tapping',
       created_at: '2026-10-13T00:00:00Z', exercise: url.pathname.endsWith('/one') ? { ...exercise, measures: exercise.measures.slice(0, 1) } : exercise };
-    if (url.pathname.endsWith('/lookup')) json = null;
+    if (url.pathname.endsWith('/progress')) json = route.request().postDataJSON().targets.map(() => null);
     if (url.pathname.endsWith('/records') && route.request().method() === 'POST') {
       writes.push(route.request().postDataJSON()); json = { id: 'record-test' };
     }

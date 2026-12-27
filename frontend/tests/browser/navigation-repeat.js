@@ -9,7 +9,7 @@ async page => {
     const url = new URL(route.request().url());
     let json = { status: 'unavailable' };
     if (url.pathname.includes('custom-exercises')) json = { items: [], offset: 0, limit: 50 };
-    if (url.pathname.endsWith('/lookup')) json = null;
+    if (url.pathname.endsWith('/progress')) json = route.request().postDataJSON().targets.map(() => null);
     if (url.pathname.endsWith('/summary')) json = { recordCount: 0, attemptCount: 0 };
     if (url.pathname.endsWith('/records')) json = { records: [], page: 1, pages: 1, total: 0,
       activity: { unit: 'day', points: [] }, overview: { count: 0, days: 0 } };

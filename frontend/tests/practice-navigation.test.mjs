@@ -8,7 +8,8 @@ import { MemoryRouter } from "react-router";
 
 const server = await createServer({ configFile: false, server: { middlewareMode: true, watch: null, ws: false }, optimizeDeps: { noDiscovery: true, include: [] } });
 after(() => server.close());
-const { historicalStatus, recordKey } = await server.ssrLoadModule("/src/practice-records/practiceRecords.ts");
+const { summaryAchievement } = await server.ssrLoadModule("/src/practice-records/practiceRecordStorage.ts");
+const { recordKey } = await server.ssrLoadModule("/src/practice-records/practiceRecords.ts");
 const { ExerciseHistory } = await server.ssrLoadModule("/src/practice-records/ExerciseHistory.tsx");
 const { PresetQuestionNavigation } = await server.ssrLoadModule("/src/exercise-workspace/PresetQuestionNavigation.tsx");
 const { canUsePracticeShortcut, practiceShortcutAction } = await server.ssrLoadModule("/src/practice/usePracticeShortcuts.ts");
@@ -52,12 +53,12 @@ test("快捷键说明只展示当前工作区支持的操作", async () => {
 });
 
 test("历史成就保留已通过，与最后一次结果无关；听写优先显示独立完成", () => {
-  assert.equal(historicalStatus(), "");
-  assert.equal(historicalStatus({ mode: "tapping", attempts: [{ passed: false }] }), "");
-  assert.equal(historicalStatus({ mode: "tapping", attempts: [{ passed: true }, { passed: false }] }), "已通过");
-  assert.equal(historicalStatus({ mode: "dictation", attempts: [{ completedAt: null, viewedAnswer: true }] }), "");
-  assert.equal(historicalStatus({ mode: "dictation", attempts: [{ completedAt: "now", viewedAnswer: true }] }), "已完成");
-  assert.equal(historicalStatus({ mode: "dictation", attempts: [{ completedAt: "now", viewedAnswer: false }, { completedAt: "later", viewedAnswer: true }] }), "已独立完成");
+  assert.equal(summaryAchievement(), "");
+  assert.equal(summaryAchievement({ mode: "tapping", passedCount: 0 }), "");
+  assert.equal(summaryAchievement({ mode: "tapping", passedCount: 1 }), "已通过");
+  assert.equal(summaryAchievement({ mode: "dictation", completedCount: 0 }), "");
+  assert.equal(summaryAchievement({ mode: "dictation", completedCount: 1 }), "已完成");
+  assert.equal(summaryAchievement({ mode: "dictation", independentCount: 1, completedCount: 2 }), "已独立完成");
 });
 
 test("快捷键帮助属于练习题头，训练工具栏不重复显示入口", async () => {

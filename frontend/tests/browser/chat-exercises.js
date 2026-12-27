@@ -2,13 +2,14 @@
 async page => {
   const check = (value, message) => { if (!value) throw Error(message); };
   const button = (area, name) => area.getByRole("button", { name, exact: true });
-  const saves = [], lookups = [];
+  const saves = [], targets = [], detailReads = [];
   let reads = 0;
   page.on("request", request => {
     const path = new URL(request.url()).pathname;
     if (path.startsWith("/api/assistant/conversations/")) reads++;
     if (path === "/api/custom-exercises" && request.method() === "POST") saves.push(request.postDataJSON());
-    if (path === "/api/local-data/records/lookup") lookups.push(request.postDataJSON());
+    if (path === "/api/local-data/records/progress") targets.push(...request.postDataJSON().targets);
+    if (path.startsWith("/api/local-data/records/") && request.method() === "GET") detailReads.push(path);
   });
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto(new URL("/", page.url()).href);
@@ -37,7 +38,7 @@ async page => {
   await dialog.waitFor({ state: "detached" });
   check(await start.evaluate(el => document.activeElement === el), "关闭后恢复卡片焦点");
   check(await input.inputValue() === "下一句草稿" && await button(tapping, "试听").isVisible(), "保留草稿、停止试听");
-  check(lookups.some(item => item.source === "ai" && item.exerciseId), "按 AI 题目身份关联历史");
+  check(!detailReads.length && targets.some(item => item.source === "ai" && item.exerciseId), "AI 练习只请求同题进度");
 
   await start.click();
   await button(dialog, "编辑").click();

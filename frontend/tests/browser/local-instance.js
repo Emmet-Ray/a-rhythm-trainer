@@ -94,7 +94,26 @@ async page => {
  await page.getByRole('heading',{name:'无法读取练习'}).waitFor();
  check(await page.getByRole('button',{name:'击拍练习',exact:true}).count()===0,'不存在题目不能进入训练');
  await page.goto(origin+'/custom/dictation');
+ const detailRequests = [];
+ let progressRequests = 0;
+ const collectDetail = request => {
+   if (new URL(request.url()).pathname.endsWith('/records/progress')) progressRequests++;
+   if (request.method() === 'GET' && new URL(request.url()).pathname.startsWith('/api/local-data/records/')) {
+     detailRequests.push(request.url());
+   }
+ };
+ page.on('request', collectDetail);
  await page.locator('li').filter({hasText:dictation.name}).getByRole('link',{name:/开始练习/}).click();
+ const history = page.getByRole('button', {name:'练习历史', exact:true});
+ await page.waitForFunction(() => document.querySelector('.exercise-history button[aria-haspopup="dialog"]:enabled'));
+ check(progressRequests === 1 && !detailRequests.length, '进入练习只需一次进度查询');
+ await history.click();
+ const drawer = page.locator('.record-drawer');
+ await drawer.getByRole('table',{name:'听写练习明细'}).waitFor();
+ check(detailRequests.length === 1, '打开历史只需一页明细');
+ page.off('request', collectDetail);
+ await drawer.getByRole('button',{name:'关闭记录详情'}).click();
+ await drawer.waitFor({state:'hidden'});
  let failed=false;
  await page.route('**/api/local-data/records**',async r=>{
   if(isRecordWrite(r)&&!failed){failed=true;await r.fulfill({status:503,json:{detail:'测试记录保存失败'}})}else await r.continue();
@@ -102,6 +121,9 @@ async page => {
  await page.getByRole('button',{name:'播放题目',exact:true}).click();
  await page.getByRole('button',{name:'停止',exact:true}).click();
  await page.getByRole('button',{name:'重试保存'}).waitFor();
+ await practice.click();
+ await page.locator('.practice-hub').waitFor();
+ await page.goBack();
  await page.getByRole('button',{name:'重试保存'}).click();
  await page.getByRole('button',{name:'重试保存'}).waitFor({state:'detached'});
  await page.unroute('**/api/local-data/records**');

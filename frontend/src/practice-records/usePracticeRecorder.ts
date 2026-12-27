@@ -1,17 +1,12 @@
-import { useEffectEvent, useLayoutEffect, useRef, useState } from "react";
+import { useEffectEvent, useLayoutEffect, useRef, useSyncExternalStore } from "react";
 import { useVisitState } from "../navigation/usePageNavigation";
 import type { RhythmExercise } from "../rhythm/RhythmModel";
 import type { TappingAttemptRecorder, DictationEvent } from "../practice/PracticeEvents";
 import { recordDictationEvent, recordTappingAttempt } from "./practiceRecords";
-import type { PracticeRecord, ExerciseContext } from "./PracticeRecord";
+import type { ExerciseContext } from "./PracticeRecord";
 import { createPracticeRecordWriter } from "./practiceRecordStorage";
 
-type PendingRecording = { pending?: PracticeRecord; batch?: PracticeRecord; writer?: ReturnType<typeof createPracticeRecordWriter>; saving?: boolean; onChange?: (error: string) => void; dictationAttemptId?: string; error: string; session?: PracticeRecord };
-
-/** 题目归档独立于访问；听写尝试编号与草稿一起在站内返回时恢复。
- * 本次轮次始终在内存累计，保存失败仍保留本次结果。
- * 写入成功后丢弃待存快照；卸载后的音频回调不再更新，已提交的批次继续完成。
- */
+/** 访问快照持有写入器，离页后继续保存，返回时恢复本次作答和失败状态。 */
 export function usePracticeRecorder({ mode, context, exercise, scope, answerExposed = false }: {
   mode: "tapping" | "dictation";
   context?: ExerciseContext;
@@ -19,44 +14,13 @@ export function usePracticeRecorder({ mode, context, exercise, scope, answerExpo
   scope: string;
   answerExposed?: boolean;
 }) {
-  const [remembered, remember] = useVisitState<PendingRecording>(`record-pending:${scope}`, { error: "" });
-  // 待存快照按访问共享，离页后仍在写入的旧组件与返回后的组件使用同一批次
-  const current = useRef<PendingRecording>(remembered);
+  const [writer] = useVisitState(`record-pending:${scope}`, createPracticeRecordWriter);
+  const error = useSyncExternalStore(writer.subscribe, writer.getError, writer.getError);
   const active = useRef(true);
-  const [error, setError] = useState(remembered.error);
   useLayoutEffect(() => {
     active.current = true;
-    const pending = current.current;
-    pending.onChange = setError;
-    return () => {
-      active.current = false;
-      if (pending.onChange === setError) pending.onChange = undefined;
-    };
+    return () => { active.current = false; };
   }, []);
-
-  async function persist() {
-    if (current.current.saving || !context || !exercise || !current.current.pending) return;
-    current.current.saving = true;
-    try {
-      while (current.current.pending) {
-        const batch: PracticeRecord = current.current.batch ?? current.current.pending;
-        current.current.batch = batch;
-        current.current.writer ??= createPracticeRecordWriter();
-        remember(current.current);
-        await current.current.writer(batch);
-        if (current.current.pending === batch) current.current.pending = undefined;
-        current.current.batch = undefined;
-        current.current.error = "";
-        remember(current.current);
-      }
-    } catch (cause) {
-      current.current.error = cause instanceof Error ? cause.message : "无法保存练习记录";
-      remember(current.current);
-    } finally {
-      current.current.saving = false;
-      current.current.onChange?.(current.current.error);
-    }
-  }
 
   const startAttempt: TappingAttemptRecorder = (conditions) => {
     if (mode !== "tapping" || !context || !exercise || !active.current) return;
@@ -69,31 +33,28 @@ export function usePracticeRecorder({ mode, context, exercise, scope, answerExpo
       if (!active.current) return;
       completedAt ??= new Date().toISOString();
       const attempt = { ...result, id, completedAt, bpm: conditions.bpm, ...(conditions.metronomeEnabled !== undefined ? { metronomeEnabled: conditions.metronomeEnabled } : {}), timingWindows };
-      current.current.session = recordTappingAttempt(current.current.session?.mode === "tapping" ? current.current.session : null, context, exercise, attempt);
-      current.current.pending = current.current.session;
-      remember(current.current);
-      void persist();
+      const current = writer.current;
+      void writer.save(recordTappingAttempt(current?.mode === "tapping" ? current : null, context, exercise, attempt));
     };
   };
 
   function dictation(event: DictationEvent) {
     if (mode !== "dictation" || !context || !exercise || !active.current) return;
-    if (!current.current.dictationAttemptId && event.type === "edit") return;
-    current.current.dictationAttemptId ??= crypto.randomUUID();
+    const current = writer.current;
+    let session = current?.mode === "dictation" ? current : null;
+    if (!session && event.type === "edit") return;
+    const id = session?.attempts[0].id ?? crypto.randomUUID();
     const at = new Date().toISOString();
-    let session = current.current.session?.mode === "dictation" ? current.current.session : null;
-    if (answerExposed) session = recordDictationEvent(session, context, exercise, current.current.dictationAttemptId, { type: "view-answer" }, at);
-    current.current.session = recordDictationEvent(session, context, exercise, current.current.dictationAttemptId, event, at) ?? undefined;
-    current.current.pending = current.current.session;
-    remember(current.current);
-    void persist();
+    if (answerExposed) session = recordDictationEvent(session, context, exercise, id, { type: "view-answer" }, at);
+    const next = recordDictationEvent(session, context, exercise, id, event, at);
+    if (next && next !== current) void writer.save(next);
   }
 
   // 编辑题目后回到听写，也要立即更新已存在的尝试；仅打开页面不创建记录。
   const exposeExistingAttempt = useEffectEvent(() => {
-    if (current.current.dictationAttemptId) dictation({ type: "view-answer" });
+    if (writer.current?.mode === "dictation") dictation({ type: "view-answer" });
   });
   useLayoutEffect(() => { if (answerExposed) exposeExistingAttempt(); }, [answerExposed]);
 
-  return { startAttempt, dictation, retry: persist, error };
+  return { startAttempt, dictation, retry: writer.retry, error };
 }

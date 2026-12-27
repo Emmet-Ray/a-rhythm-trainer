@@ -1,16 +1,6 @@
 import type { DictationEvent } from "../practice/PracticeEvents";
 import type { RhythmElement, RhythmExercise } from "../rhythm/RhythmModel";
-import { pageBounds } from "../ui/pageBounds";
 import type { DictationAttempt, DictationRecord, ExerciseContext, PracticeRecord, TappingAttempt, TappingRecord } from "./PracticeRecord";
-
-/** Historical achievement is separate from the current attempt's result. */
-export function historicalStatus(record: PracticeRecord | undefined): string {
-  if (!record) return "";
-  if (record.mode === "tapping") return record.attempts.some(item => item.passed) ? "已通过" : "";
-  if (record.attempts.some(item => item.completedAt && !item.viewedAnswer)) return "已独立完成";
-  if (record.attempts.some(item => item.completedAt)) return "已完成";
-  return "";
-}
 
 /** 内容版本只比较记谱，不包含名称、速度或对象属性顺序；无附点的两种写法等价。 */
 export function exerciseVersion(exercise: RhythmExercise): string {
@@ -20,7 +10,7 @@ export function exerciseVersion(exercise: RhythmExercise): string {
     exercise.measures.map(measure => measure.elements.map(element))]);
 }
 
-export function recordKey(context: ExerciseContext, exercise: RhythmExercise, mode: PracticeRecord["mode"]): string {
+export function recordKey(context: Pick<ExerciseContext, "source" | "exerciseId">, exercise: RhythmExercise, mode: PracticeRecord["mode"]): string {
   return JSON.stringify([context.source, context.exerciseId, mode, exerciseVersion(exercise)]);
 }
 
@@ -72,10 +62,6 @@ export function recordDictationEvent(record: DictationRecord | null, context: Ex
   return { ...current, title: context.title,
     updatedAt: event.type === "edit" || current.updatedAt > at ? current.updatedAt : at,
     attempts: previous ? current.attempts.map(item => item.id === attemptId ? next : item) : [...current.attempts, next] };
-}
-/** Clamp after filtering/deletion; bounds apply to the displayed (newest-first) order. */
-export function recordPage(total: number, requested: number) {
-  return pageBounds(total, requested, 10);
 }
 
 export type RecordFilter = "all" | PracticeRecord["mode"];

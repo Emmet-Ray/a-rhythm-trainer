@@ -114,13 +114,6 @@ def _activity(daily, start, end) -> PracticeActivity:
     return PracticeActivity(unit="month" if monthly else "day", points=points)
 
 
-def lookup_record_history(session: Session, target: PracticeTarget) -> PracticeHistoryPage | None:
-    row = find_record(session, target)
-    if row is None:
-        return None
-    return _attempt_page(session, row, 1, 20)
-
-
 def latest_practice_history(
     session: Session, *, source: str, exercises: dict[tuple[str, str], RhythmExercise], page: int,
 ) -> PracticeHistoryPage | None:

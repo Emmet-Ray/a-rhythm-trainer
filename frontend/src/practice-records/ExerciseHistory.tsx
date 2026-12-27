@@ -3,9 +3,9 @@ import { useState, type ReactNode } from "react";
 import { Check, History } from "lucide-react";
 import type { RhythmExercise } from "../rhythm/RhythmModel";
 import type { ExerciseContext, PracticeRecord } from "./PracticeRecord";
-import { exerciseHistoryOptions, summaryAchievement } from "./practiceRecordStorage";
+import { practiceProgressOptions, summaryAchievement } from "./practiceRecordStorage";
 import { recordKey } from "./practiceRecords";
-import { StoredRecordDetail } from "./RecordDetail";
+import { RecordDetail } from "./RecordDetail";
 
 export type ExerciseHistoryProps = {
   context: ExerciseContext;
@@ -20,19 +20,19 @@ export function ExerciseHistory(props: ExerciseHistoryProps) {
 }
 
 function LocalHistory({ context, exercise, mode, children }: ExerciseHistoryProps) {
-  const query = useQuery(exerciseHistoryOptions({ source: context.source, exerciseId: context.exerciseId, exercise, mode }));
-  const data = { record: query.data?.record, error: query.error?.message ?? "" };
+  const query = useQuery(practiceProgressOptions([{ source: context.source, exerciseId: context.exerciseId, exercise, mode }]));
+  const record = query.data?.[0];
   const [open, setOpen] = useState(false);
-  const achievement = summaryAchievement(data.record);
+  const achievement = summaryAchievement(record);
   const status = achievement ? <span className="practice-achievement"><Check className="ui-icon" aria-hidden="true" />{achievement}</span> : null;
   const action = <div className="exercise-history text-actions">
-    {data.error && <span>历史读取失败</span>}
-    {data.error ? <button type="button" title={data.error} onClick={() => void query.refetch()}>重试读取</button> :
-      <button type="button" disabled={!data.record} aria-haspopup="dialog" onClick={() => setOpen(true)}>
+    {query.isError && <span>历史读取失败</span>}
+    {query.error ? <button type="button" title={query.error.message} onClick={() => void query.refetch()}>重试读取</button> :
+      <button type="button" disabled={!record} aria-haspopup="dialog" onClick={() => setOpen(true)}>
         <History className="ui-icon" aria-hidden="true" />练习历史
       </button>}
   </div>;
   return <>{children({ status, action })}
-    {open && data.record && <StoredRecordDetail record={data.record} onClose={() => setOpen(false)} />}
+    {open && record && <RecordDetail record={record} onClose={() => setOpen(false)} />}
   </>;
 }

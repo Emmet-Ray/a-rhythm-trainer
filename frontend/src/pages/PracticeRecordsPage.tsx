@@ -16,7 +16,7 @@ import {
   deletePracticeRecord,
   recordListOptions, recordTotalsOptions, type RecordSummary,
 } from "../practice-records/practiceRecordStorage";
-import { StoredRecordDetail } from "../practice-records/RecordDetail";
+import { RecordDetail } from "../practice-records/RecordDetail";
 import { RecordFilters } from "../practice-records/RecordFilters";
 import { PracticeActivityChart } from "../practice-records/PracticeActivityChart";
 import { Pagination } from "../ui/Pagination";
@@ -130,7 +130,7 @@ function LocalRecords() {
         <SuccessToast key={deletedCount} message="练习记录已删除" />
       )}
       {selected && (
-        <StoredRecordDetail
+        <RecordDetail
           key={selected.id}
           record={selected}
           onClose={() => setSelectedId(null)}

@@ -7,16 +7,15 @@ import { recordAttemptsOptions, type RecordSummary } from "./practiceRecordStora
 import { exerciseSources } from "./PracticeRecord";
 import { useEffect, useId, useRef, useState } from "react";
 import { ChevronDown, X } from "lucide-react";
-import type { DictationAttempt, PracticeRecord } from "./PracticeRecord";
+import type { DictationAttempt, TappingAttempt } from "./PracticeRecord";
 import { tappingPrecisions } from "../settings/tappingPrecision";
 import { Pagination } from "../ui/Pagination";
-import { recordPage } from "./practiceRecords";
 
 type ScoreModule = typeof import("../rhythm/notation/RhythmDraftScore");
 let loadedScore: ScoreModule | undefined;
 
 /** Only the heavy score is deferred; loading and retry never replace the dialog shell. */
-function RecordScorePreview({ record }: { record: PracticeRecord }) {
+function RecordScorePreview({ record }: { record: RecordSummary }) {
   const [state, setState] = useState<{ module?: ScoreModule; failed: boolean }>(
     () => ({ module: loadedScore, failed: false }),
   );
@@ -67,39 +66,15 @@ function RecordTime({ value }: { value: string }) {
   );
 }
 
-function recordSummary(record: PracticeRecord) {
-  return record.mode === "tapping"
-    ? `共 ${record.attempts.length} 次，通过 ${record.attempts.filter((attempt) => attempt.passed).length} 次`
-    : `共 ${record.attempts.length} 次，完成 ${record.attempts.filter((attempt) => attempt.completedAt !== null).length} 次`;
-}
-
-/** 归档详情按页读取尝试，题目快照与汇总不会随翻页变化。 */
-export function StoredRecordDetail({ record, onClose }: { record: RecordSummary; onClose: () => void }) {
+/** 汇总覆盖整个档案，页内尝试从旧到新，展示时反转并按服务端页大小编号。 */
+export function RecordDetail({ record: summary, onClose }: { record: RecordSummary; onClose: () => void }) {
   const [page, setPage] = useState(1);
-  const query = useQuery(recordAttemptsOptions(record.id, page));
+  const query = useQuery(recordAttemptsOptions(summary.id, page));
   const data = useRetainedData(query.data, query.isFetching || query.isError);
-  const summary = data?.record ?? record;
-  return <RecordDetail record={{ ...summary, attempts: data?.attempts ?? [] } as PracticeRecord} onClose={onClose}
-    loadState={{ loading: query.isFetching, hasData: data !== undefined, error: query.error?.message ?? "", retry: query.refetch }}
-    archive={{ page: data?.page ?? page, pages: data?.pages ?? Math.max(1, Math.ceil(record.attemptCount / 10)), total: data?.total ?? record.attemptCount,
-      passedCount: summary.passedCount, completedCount: summary.completedCount, onChange: setPage }} />;
-}
-
-export function RecordDetail({
-  record,
-  onClose,
-  archive,
-  loadState,
-}: {
-  record: PracticeRecord;
-  loadState?: { loading: boolean; hasData?: boolean; error: string; retry: () => void };
-  archive?: { page: number; pages: number; total: number; passedCount: number; completedCount: number; onChange: (page: number) => void };
-  onClose: () => void;
-}) {
+  const record = data?.record ?? summary;
+  const attempts = data?.attempts ?? [];
+  const startIndex = data ? (data.page - 1) * data.pageSize : 0;
   const [tab, setTab] = useState<"attempts" | "score">("attempts");
-  const [page, setPage] = useState(1);
-  const pagination = archive ? { page: archive.page, pages: archive.pages, start: (archive.page - 1) * 10, end: Math.min(archive.page * 10, archive.total) } : recordPage(record.attempts.length, page);
-  if (!archive && page !== pagination.page) setPage(pagination.page);
   const dialog = useRef<HTMLDialogElement>(null);
   const dismiss = useAnimatedDismiss(dialog, onClose);
   const titleId = useId();
@@ -142,7 +117,7 @@ export function RecordDetail({
           <p>
             {exerciseSources[record.source]} ·{" "}
             {record.mode === "tapping" ? "击拍练习" : "节奏听写"} ·{" "}
-            全部历史 · {archive ? `共 ${archive.total} 次，${record.mode === "tapping" ? `通过 ${archive.passedCount}` : `完成 ${archive.completedCount}`} 次` : recordSummary(record)}
+            全部历史 · 共 {record.attemptCount} 次，{record.mode === "tapping" ? `通过 ${record.passedCount}` : `完成 ${record.completedCount}`} 次
           </p>
         </div>
         <div className="text-actions">
@@ -171,18 +146,18 @@ export function RecordDetail({
           题目预览
         </button>
       </div>
-      <div className="record-detail" aria-busy={tab === "attempts" && !!loadState?.loading}>
-        {tab === "attempts" && <AsyncStatus pending={!!loadState?.loading}
-          label={loadState?.hasData ? "正在更新…（暂显示上次结果）" : "正在读取练习记录…"} />}
-        {tab === "attempts" && loadState?.error && loadState.hasData && <p role="alert" className="practice-record-error">
-          {loadState.error}；下方保留上次结果。<button type="button" onClick={loadState.retry}>重新读取</button>
+      <div className="record-detail" aria-busy={tab === "attempts" && query.isFetching}>
+        {tab === "attempts" && <AsyncStatus pending={query.isFetching}
+          label={data ? "正在更新…（暂显示上次结果）" : "正在读取练习记录…"} />}
+        {tab === "attempts" && query.error && data && <p role="alert" className="practice-record-error">
+          {query.error.message}；下方保留上次结果。<button type="button" onClick={() => void query.refetch()}>重新读取</button>
         </p>}
         {tab === "score" ? (
           <RecordScorePreview record={record} />
-        ) : (loadState?.loading || loadState?.error) && !loadState?.hasData ? (
+        ) : !data ? (
           <div className="record-preview-status">
-            {loadState.error && <p role="alert">{loadState.error}</p>}
-            {loadState.error && <button type="button" onClick={loadState.retry}>重新读取</button>}
+            {query.error && <p role="alert">{query.error.message}</p>}
+            {query.error && <button type="button" onClick={() => void query.refetch()}>重新读取</button>}
           </div>
         ) : (
           <>
@@ -203,13 +178,11 @@ export function RecordDetail({
                     </tr>
                   </thead>
                   <tbody>
-                    {(archive ? [...record.attempts] : record.attempts
-                      .slice(record.attempts.length - pagination.end, record.attempts.length - pagination.start))
-                      .reverse()
+                    {(attempts as TappingAttempt[]).toReversed()
                       .map((attempt, index) => (
                         <tr key={attempt.id}>
                           <th scope="row">
-                            {pagination.start + index + 1}
+                            {startIndex + index + 1}
                           </th>
                           <td>
                             <RecordTime value={attempt.completedAt} />
@@ -244,10 +217,10 @@ export function RecordDetail({
                 </table>
               </div>
             ) : (
-              <DictationAttempts attempts={record.attempts} page={archive ? 1 : pagination.page} startIndex={archive ? pagination.start : 0} />
+              <DictationAttempts attempts={attempts as DictationAttempt[]} startIndex={startIndex} />
             )}
-            <Pagination {...pagination} onChange={archive?.onChange ?? setPage} label="练习明细分页"
-              disabled={!!loadState?.loading || !!loadState?.error} />
+            <Pagination page={data.page} pages={data.pages} onChange={setPage} label="练习明细分页"
+              disabled={query.isFetching || query.isError} />
           </>
         )}
       </div>
@@ -255,16 +228,13 @@ export function RecordDetail({
   );
 }
 
-export function DictationAttempts({
+function DictationAttempts({
   attempts,
-  page = 1,
-  startIndex = 0,
+  startIndex,
 }: {
   attempts: readonly DictationAttempt[];
-  page?: number;
-  startIndex?: number;
+  startIndex: number;
 }) {
-  const pagination = recordPage(attempts.length, page);
   return (
     <div className="record-table-scroll">
       <table>
@@ -280,14 +250,12 @@ export function DictationAttempts({
           </tr>
         </thead>
         <tbody>
-          {attempts
-            .slice(attempts.length - pagination.end, attempts.length - pagination.start)
-            .reverse()
+          {attempts.toReversed()
             .map((attempt, index) => (
               <DictationAttemptRow
                 key={attempt.id}
                 attempt={attempt}
-                index={startIndex + pagination.start + index}
+                index={startIndex + index}
               />
             ))}
         </tbody>

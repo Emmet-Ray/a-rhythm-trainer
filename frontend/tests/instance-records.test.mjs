@@ -3,69 +3,84 @@ import { after, test } from 'node:test';
 import { createServer } from 'vite';
 const server = await createServer({configFile:false,server:{middlewareMode:true,watch:null,ws:false},optimizeDeps:{noDiscovery:true,include:[]}});
 after(()=>server.close());
+const { queryClient } = await server.ssrLoadModule('/src/query/queryClient.ts');
 const api=await server.ssrLoadModule('/src/practice-records/practiceRecordStorage.ts');
 const {recordDictationEvent}=await server.ssrLoadModule('/src/practice-records/practiceRecords.ts');
 const exercise={timeSignature:{beats:4,beatType:4},measures:[{elements:[{kind:'note',noteValue:'whole'}]}]};
 const context={source:'custom',exerciseId:'one',title:'测试题'};
 const play=(record=null,id='attempt-1')=>recordDictationEvent(record,context,exercise,id,{type:'play',scope:'all'},'2026-10-07T00:00:01Z');
-function mock(t) {
-  const attempts=new Map();const calls=[];
-  const control={lose:false,deleted:false,fail:false};
-  t.mock.method(globalThis,'fetch',async(url,options={})=>{
-    if(control.fail)throw Error('offline');
-    const payload=options.body&&JSON.parse(options.body);calls.push({url,method:options.method,payload});
-    if(url==='/api/local-data/records'&&options.method==='POST'){
-      control.deleted=false;
-      for(const a of payload.attempts)if(!attempts.has(a.id))attempts.set(a.id,a);
-    }else if(options.method==='DELETE'){control.deleted=true;attempts.clear();}
-    else if(options.method==='POST'||options.method==='PUT'){
-      if(control.deleted)return new Response('',{status:404});
-      if(options.method==='PUT'||!attempts.has(payload.attempt.id))attempts.set(payload.attempt.id,payload.attempt);
-    }
-    if(control.lose){control.lose=false;throw Error('lost response');}
-    return Response.json({id:'archive-1',ok:true});
+
+function observeWrites(t, respond = () => Response.json({ id: 'archive' })) {
+  const calls = [];
+  t.mock.method(globalThis, 'fetch', async (url, { method, body }) => {
+    calls.push({ url, method, payload: JSON.parse(body) });
+    return respond(calls.length);
   });
-  return {control,calls,attempts};
+  return calls;
 }
-test('首次创建档案，之后只更新改变的尝试，不整份读取历史',async t=>{
-  const {calls,attempts}=mock(t);const save=api.createPracticeRecordWriter();
-  const record=play();await save(record);await save(record);await save(play(record));
-  assert.equal(calls.length,2);
-  assert.equal(calls[0].method,'POST');
-  assert.equal(calls[1].url,'/api/local-data/records/archive-1/attempts/attempt-1');
-  assert.equal(calls[1].method,'PUT');
-  assert.equal(attempts.get('attempt-1').measures[0].questionPlayCount,2);
+
+test('首次创建后只提交变更的尝试，使用服务端归并后的档案 ID', async t => {
+  const calls = observeWrites(t);
+  const writer = api.createPracticeRecordWriter();
+  const first = play();
+  await writer.save(first);
+  await writer.save(first);
+  await writer.save(play(first));
+  assert.deepEqual(calls.map(c => [c.method, c.url]), [
+    ['POST', '/api/local-data/records'],
+    ['PUT', '/api/local-data/records/archive/attempts/attempt-1'],
+  ]);
+  assert.equal(calls[1].payload.attempt.measures[0].questionPlayCount, 2);
 });
-test('创建和更新响应丢失后重试仍只保存一次累计值',async t=>{
-  const {control,attempts}=mock(t);const save=api.createPracticeRecordWriter();const record=play();
-  control.lose=true;await assert.rejects(save(record));await save(record);
-  control.lose=true;const next=play(record);await assert.rejects(save(next));await save(next);
-  assert.equal(attempts.size,1);assert.equal(attempts.get('attempt-1').measures[0].questionPlayCount,2);
+
+test('更新响应丢失，重试使用相同的 ID 和累计内容', async t => {
+  const calls = observeWrites(t, n => {
+    if (n === 2) throw Error('lost response');
+    return Response.json({ id: 'archive' });
+  });
+  const writer = api.createPracticeRecordWriter();
+  await writer.save(play());
+  await writer.save(play(writer.current));
+  assert.match(writer.getError(), /lost response/);
+  await writer.retry();
+  assert.equal(writer.getError(), '');
+  assert.deepEqual(calls[2], calls[1]);
 });
-test('删除后旧访问更新失败，不再创建档案；新访问允许新建',async t=>{
-  const {calls,attempts}=mock(t);const save=api.createPracticeRecordWriter();const record=play();await save(record);
-  await api.clearPracticeRecords();await assert.rejects(save(play(record)),/已被删除/);
-  assert.equal(attempts.size,0);assert.equal(calls.filter(c=>c.url==='/api/local-data/records'&&c.method==='POST').length,1);
-  await api.createPracticeRecordWriter()(play(null,'new'));assert.equal(attempts.size,1);
+
+test('档案删除后旧访问不能重建，新访问仍能创建', async t => {
+  const calls = observeWrites(t, n => n === 2 ? new Response(null, { status: 404 }) : Response.json({ id: 'archive' }));
+  const writer = api.createPracticeRecordWriter();
+  await writer.save(play());
+  await writer.save(play(writer.current));
+  assert.match(writer.getError(), /已被删除/);
+  assert.equal(calls.length, 2);
+  await api.createPracticeRecordWriter().save(play(null, 'new'));
+  assert.equal(calls[2].url, '/api/local-data/records');
 });
-test('同一访问新尝试使用创建接口，已有尝试不重复提交',async t=>{
-  const {calls}=mock(t);const save=api.createPracticeRecordWriter();const first=play();await save(first);
-  await save(play(first,'second'));
-  assert.equal(calls.length,2);assert.equal(calls[1].url,'/api/local-data/records/archive-1/attempts');
-  assert.equal(calls[1].payload.attempt.id,'second');
+
+test('同一批只重试尚未确认的尝试，已提交的尝试不重复追加', async t => {
+  const calls = observeWrites(t, n => n === 3 ? new Response(null, { status: 503 }) : Response.json({ id: 'archive' }));
+  const writer = api.createPracticeRecordWriter();
+  await writer.save(play());
+  const second = play(writer.current, 'second');
+  await writer.save(play(second, 'third'));
+  assert.ok(writer.getError());
+  await writer.retry();
+  assert.equal(writer.getError(), '');
+  assert.deepEqual(calls.slice(1).map(c => c.payload.attempt.id), ['second', 'third', 'third']);
+  assert.ok(calls.slice(1).every(c => c.method === 'POST' && c.url.endsWith('/archive/attempts')));
 });
-test('请求失败保留待存快照，重试不依赖浏览器持久存储',async t=>{
-  const {control,attempts}=mock(t);const save=api.createPracticeRecordWriter();const record=play();
-  control.fail=true;await assert.rejects(save(record),/offline/);control.fail=false;
-  await save(record);assert.equal(attempts.size,1);
+
+test('跨题目复用写入器被拒绝', async t => {
+  const calls = observeWrites(t);
+  const writer = api.createPracticeRecordWriter();
+  await writer.save(play());
+  assert.throws(() => writer.save({ ...writer.current, exerciseId: 'other' }), /切换题目/);
+  assert.equal(calls.length, 1);
 });
-test('跨题目复用写入器被拒绝',async t=>{
-  mock(t);const save=api.createPracticeRecordWriter();await save(play());
-  await assert.rejects(save({...play(),exerciseId:'other'}),/切换题目/);
-});
+
 test('列表查询包含服务端分页与时间筛选，不要求加载全量记录',async t=>{
   const now=new Date('2026-10-07T10:00:00Z');
-  const { queryClient } = await server.ssrLoadModule('/src/query/queryClient.ts');
   const fetch = t.mock.method(globalThis, 'fetch', async () => Response.json({ records: [] }));
   await queryClient.fetchQuery(api.recordListOptions('dictation','week',2,now));
   const params = new URL(fetch.mock.calls[0].arguments[0], 'http://localhost').searchParams;
@@ -75,15 +90,14 @@ test('列表查询包含服务端分页与时间筛选，不要求加载全量�
 
 
 test('同题历史能区分空记录和读取失败，清空记录后移除缓存', async t => {
-  const { queryClient } = await server.ssrLoadModule('/src/query/queryClient.ts');
-  const target = { ...context, exercise, mode: 'dictation' };
+  const target = { source: context.source, exerciseId: context.exerciseId, exercise, mode: 'dictation' };
   let fail = false;
   t.mock.method(globalThis, 'fetch', async () => {
     if (fail) throw Error('offline');
-    return Response.json(null);
+    return Response.json([null]);
   });
-  const options = api.exerciseHistoryOptions(target);
-  assert.equal(await queryClient.fetchQuery(options), null);
+  const options = api.practiceProgressOptions([target]);
+  assert.deepEqual(await queryClient.fetchQuery(options), [null]);
   fail = true;
   await assert.rejects(queryClient.fetchQuery(options), /offline/);
   fail = false;
@@ -92,7 +106,6 @@ test('同题历史能区分空记录和读取失败，清空记录后移除缓�
 });
 
 test('记录摘要共享在途读取，取消查询会传递到 HTTP 请求', async t => {
-  const { queryClient } = await server.ssrLoadModule('/src/query/queryClient.ts');
   queryClient.clear(); t.after(() => queryClient.clear());
   let requests = 0, requestSignal;
   t.mock.method(globalThis, 'fetch', (_url, { signal }) => {
@@ -111,7 +124,6 @@ test('记录摘要共享在途读取，取消查询会传递到 HTTP 请求', as
 
 test('保存使活跃记录摘要刷新，慢读取不阻塞后续事实保存', { timeout: 2000 }, async t => {
   const { QueryObserver } = await import('@tanstack/react-query');
-  const { queryClient } = await server.ssrLoadModule('/src/query/queryClient.ts');
   queryClient.clear();
   let reads = 0, writes = 0;
   const releases = [];
@@ -126,7 +138,7 @@ test('保存使活跃记录摘要刷新，慢读取不阻塞后续事实保存',
   const unsubscribe = observer.subscribe(() => {});
   t.after(() => { unsubscribe(); queryClient.clear(); });
   await queryClient.fetchQuery(api.recordTotalsOptions());
-  const save = api.createPracticeRecordWriter();
+  const { save } = api.createPracticeRecordWriter();
   const first = play(); await save(first); await save(play(first));
   assert.equal(writes, 2);
   assert.ok(reads >= 2);
@@ -136,7 +148,6 @@ test('保存使活跃记录摘要刷新，慢读取不阻塞后续事实保存',
 });
 
 test('进度查询分批读取，保留空位，拒绝缺失条目和不同谱面的成绩', async t => {
-  const { queryClient } = await server.ssrLoadModule('/src/query/queryClient.ts');
   const targets = Array.from({ length: 51 }, (_, i) => ({
     source: 'preset', exerciseId: String(i), mode: 'tapping', exercise,
   }));
@@ -152,4 +163,60 @@ test('进度查询分批读取，保留空位，拒绝缺失条目和不同谱�
   await assert.rejects(read, /不匹配/);
   response = [{ ...targets[50], exercise: { ...exercise, measures: [...exercise.measures, ...exercise.measures] } }];
   await assert.rejects(read, /不匹配/);
+});
+
+test('在途写入只跟进最新累计值，创建响应丢失必须先按原值重试', async t => {
+  const writer = api.createPracticeRecordWriter();
+  const pending = Promise.withResolvers();
+  const calls = observeWrites(t, n => n === 1 ? pending.promise : Response.json({ id: 'archive' }));
+  const first = play();
+  const saving = writer.save(first);
+  const second = play(first);
+  writer.save(second);
+  writer.save(play(second));
+  assert.equal(calls.length, 1);
+  pending.reject(Error('响应丢失'));
+  await saving;
+  assert.match(writer.getError(), /响应丢失/);
+  assert.equal(calls.length, 1);
+  await Promise.all([writer.retry(), writer.retry()]);
+  assert.deepEqual(calls.map(c => c.method), ['POST', 'POST', 'PUT']);
+  assert.deepEqual(calls[0], calls[1]);
+  assert.equal(calls[2].payload.attempt.measures[0].questionPlayCount, 3);
+  assert.equal(writer.getError(), '');
+});
+
+test('详情只读取指定页，拒绝其他档案的响应', async t => {
+  const options = api.recordAttemptsOptions('one', 2);
+  t.mock.method(globalThis, 'fetch', async url => {
+    assert.equal(url, '/api/local-data/records/one?page=2');
+    return Response.json({ record: { id: 'other' }, attempts: [] });
+  });
+  await assert.rejects(queryClient.fetchQuery(options), /不匹配/);
+});
+
+test('保存期间迟到的空进度不能覆盖新成绩，继续听题不重复查进度', async t => {
+  const { QueryObserver } = await import('@tanstack/react-query');
+  queryClient.clear();
+  const target = { source: context.source, exerciseId: context.exerciseId, exercise, mode: 'dictation' };
+  const options = api.practiceProgressOptions([target]);
+  const initial = Promise.withResolvers();
+  const summary = { ...target, id: 'archive', attemptCount: 1 };
+  let reads = 0;
+  t.mock.method(globalThis, 'fetch', async url => {
+    if (url.endsWith('/progress')) return ++reads === 1 ? initial.promise : Response.json([summary]);
+    return Response.json({ id: 'archive' });
+  });
+  const observer = new QueryObserver(queryClient, options);
+  const unsubscribe = observer.subscribe(() => {});
+  t.after(() => { unsubscribe(); queryClient.clear(); });
+  const writer = api.createPracticeRecordWriter();
+  const first = play();
+  await writer.save(first);
+  assert.equal(reads, 2);
+  initial.resolve(Response.json([null]));
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(queryClient.getQueryData(options.queryKey), [summary]);
+  await writer.save(play(first));
+  assert.equal(reads, 2);
 });

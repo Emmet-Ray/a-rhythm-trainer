@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 from api.dependencies import DatabaseEngine
 from api.http_policy import OriginCheckedRoute
 from db.practice_records import create_record, write_record_attempt, delete_record_archive, clear_record_archives
-from db.practice_record_queries import (record_totals, list_record_archives, lookup_record_history,
+from db.practice_record_queries import (record_totals, list_record_archives,
                                        query_record_progress, read_record_archive)
 from db.custom_exercises import custom_exercise_totals, clear_custom_exercises
 from domain.practice_records import (
@@ -67,12 +67,6 @@ def list_records(engine: DatabaseEngine, mode: Literal["all", "tapping", "dictat
     with record_session(engine) as session:
         return list_record_archives(session, mode=mode, page=page, page_size=page_size,
                                     after=after, before=before, tz=tz)
-
-
-@router.post("/records/lookup", response_model_exclude_unset=True)
-def lookup_record(body: PracticeTarget, engine: DatabaseEngine) -> PracticeHistoryPage | None:
-    with record_session(engine) as session:
-        return lookup_record_history(session, body)
 
 
 @router.post("/records/progress", response_model_exclude_unset=True)

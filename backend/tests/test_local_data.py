@@ -147,14 +147,13 @@ def test_invalid_time_zone_returns_specific_error(client, zone):
     assert response.json() == {"detail": "时区无效"}
 
 
-def test_history_lookup_and_progress(client):
+def test_progress_returns_ordered_summaries_without_attempts(client):
     create(client)
     target = {k: record()[k] for k in ('source','exerciseId','exercise','mode')}
-    result = client.post('/api/local-data/records/lookup', json=target).json()
-    assert result['record']['id'] == 'record-1'
-    assert result['total'] == 1
-    assert client.post('/api/local-data/records/lookup', json={**target,'exerciseId':'missing'}).json() is None
-    result = client.post('/api/local-data/records/progress', json={'targets':[target]}).json()
+    result = client.post('/api/local-data/records/progress', json={
+        'targets': [target, {**target, 'exerciseId': 'missing'}],
+    }).json()
+    assert result == [detail(client)['record'], None]
     assert result[0]['attemptCount'] == 1 and 'attempts' not in result[0]
 
 
@@ -177,9 +176,7 @@ def test_read_only_uses_fields_for_the_saved_mode(client):
     assert page["attempts"] == item["attempts"]
     assert page["record"]["viewedAnswerCount"] == 0
     target = {key: item[key] for key in ("source", "exerciseId", "mode", "exercise")}
-    lookup = client.post("/api/local-data/records/lookup", json=target).json()
-    assert lookup["attempts"] == item["attempts"]
-    assert lookup["record"] == page["record"]
+    assert client.post("/api/local-data/records/progress", json={"targets": [target]}).json() == [page["record"]]
     result = client.get("/api/local-data/records", params={
         "after": "2026-09-30T00:00:00Z", "before": "2026-10-02T00:00:00Z",
     }).json()
@@ -207,7 +204,7 @@ def test_record_queries_publish_response_schemas(client):
         return paths["/api/local-data/records" + path][method]["responses"]["200"]["content"]["application/json"]["schema"]
 
     page = response_schema("/{record_id}")
-    assert page.get("$ref") and page in response_schema("/lookup", "post")["anyOf"]
+    assert page.get("$ref")
     assert response_schema("/progress", "post")["type"] == "array"
     assert response_schema("") and response_schema("/summary")
 

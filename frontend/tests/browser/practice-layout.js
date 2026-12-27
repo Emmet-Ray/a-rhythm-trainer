@@ -9,7 +9,7 @@ async page => {
     const url=new URL(route.request().url());
     let json={status:'unavailable'};
     if(url.pathname.includes('/custom-exercises/')) json={id:url.pathname.split('/').at(-1),name:'四分音符',mode:url.pathname.endsWith('dictation')?'dictation':'tapping',created_at:'2026-10-13T00:00:00Z',exercise};
-    if(url.pathname.endsWith('/lookup'))json=null;
+    if (url.pathname.endsWith('/progress')) json = route.request().postDataJSON().targets.map(() => null);
     if(url.pathname.endsWith('/records') && route.request().method()==='POST')json={id:'layout-record'};
     return route.fulfill({json});
   });

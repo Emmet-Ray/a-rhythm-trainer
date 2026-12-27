@@ -4,9 +4,9 @@ async page => {
   const check = (value, message) => { if (!value) throw new Error(message); };
   await page.unrouteAll({ behavior: 'ignoreErrors' });
   const identities = [];
-  await page.route('**/api/local-data/records/lookup', route => {
-    identities.push(route.request().postDataJSON().exerciseId);
-    return route.fulfill({ json: null });
+  await page.route('**/api/local-data/records/progress', route => {
+    identities.push(...route.request().postDataJSON().targets.map(target => target.exerciseId));
+    return route.fulfill({ json: [null] });
   });
   await page.goto(origin + '/random/tapping');
   const bpm = page.getByRole('spinbutton', { name: '速度 BPM' });
