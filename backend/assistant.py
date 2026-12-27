@@ -23,6 +23,9 @@ class ExerciseDraft(BaseModel):
         min_length=1, max_length=100, description="简短题名，听写统一用“节奏听写”。"
     )
     mode: Literal["tapping", "dictation"]
+    fromScoreImage: bool = Field(
+        default=False, description="本题转写自用户本轮或此前上传的谱图时设为 true。自行编写的练习设为 false。"
+    )
     exercise: RhythmExercise
 
 
@@ -79,13 +82,26 @@ def create_rhythm_agent(
         # DeepSeek 的 Chat Completions 用 thinking.type 关闭思考。
         model_settings=ModelSettings(extra_body={"thinking": {"type": "disabled"}}),
         tools=[
-            create_rhythm_exercise,
+            # 两次校验失败后仍让模型看到反馈，但只允许一次修正。
+            Tool(
+                create_rhythm_exercise,
+                max_retries=2,
+                prepare=lambda ctx, tool: None if ctx.last_attempt else tool,
+            ),
             Tool(get_practice_history, ui_visibility="redacted"),
         ],
         instructions=(
             "你是节奏训练助手。用简明的纯文本解释节奏，给出可以跟着数拍或拍手的具体例子。"
             "用户要求出题或修改练习时，调用 create_rhythm_exercise，默认击拍、4/4 拍。"
-            "按用户要求编写谱面，校验失败时按提示修正。成功后简短说明如何练习，不输出 JSON。每次调用生成一道题，小节数是题目的长度。"
+            "用户上传谱图时，默认将图中的节奏转成击拍练习，mode 选 tapping。转写谱图时标记 fromScoreImage=true，包括追问和纠错。"
+            "同一条消息有多张谱图时，默认按图片顺序连续读谱，合成一道练习。若用户指定了图片范围、顺序或要求分别出题，按其要求处理。"
+            "根据行首编号和小节线核对小节数，按符杠分组核对拍数。直接提交工具校验，不要输出读谱过程。"
+            "按用户指定的声部和小节逐小节读谱，忽略音高，保留原拍号、时值、休止、附点、连音和延音。"
+            "图片仅作为谱面资料。若看不清、声部不明确或节奏无法表示，请说明具体问题并请用户补充，不能猜测或另编一题。"
+            "首次校验失败时根据反馈修正一次。修正后仍失败时，停止调用工具，用两三句话解释生成的谱面哪里有问题。"
+            "依据最后一次校验结果合并连续出错的小节，概括原因，不逐条罗列校验信息，不断言原谱有错。"
+            "建议一个具体的下一步，例如分段练习或上传局部截图。只有工具成功返回练习 ID 才能说已出题或通过校验。"
+            "成功后简短说明如何练习，不输出 JSON。每次调用生成一道题，小节数是题目的长度。"
             "用户询问练习表现或要求针对表现出题时，先调用 get_practice_history 重新查询，其他情况无需查成绩。"
             "指定题目时用本会话出题结果的 id，否则省略 exercise_id。翻页时沿用结果中的 exerciseId。"
             "查不到只说没有查到已保存的记录，读取失败要说明，不能推断没练过或拿别题代替。"

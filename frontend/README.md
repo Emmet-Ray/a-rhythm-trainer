@@ -85,10 +85,11 @@ npm run preview
 | --- | --- |
 | 节奏助手、新建与切换对话、缓存、流式回复、刷新恢复与追问 | `chat.js`（使用下方的模拟模型） |
 | 助手消息排版、复制、长回复滚动与历史恢复 | `chat-markdown.js`（使用下方的模拟模型） |
+| 谱图多选、追加粘贴、放大与切换、逐张移除、重试和历史顺序、图文追问及打开击拍练习 | `chat-images.js`（使用下方的模拟模型） |
 | 每轮 token 用量、重新生成、一键换题、停止与失败恢复、缓存和续聊 | `chat-regenerate.js`（使用下方的模拟模型） |
 | 停止生成、提交失败与手动重试、断线和保存确认 | `chat.js`、`chat-recovery.js`（使用下方的模拟模型） |
 | 助手出题、谱面预览、试听、悬浮练习、编辑保护、保存副本、听写、成绩追问与纠错 | `chat-exercises.js`（使用下方的模拟模型） |
-| 出题占位、校验重试、预览与保存时序、失败和停止后的卡片清理 | `chat-streaming.js`（使用下方的模拟模型） |
+| 出题占位、校验重试与失败说明、预览与保存时序、失败和停止后的卡片清理 | `chat-streaming.js`（使用下方的模拟模型） |
 | 对话重命名、删除确认、失败重试与缓存清理 | `conversation-actions.js`（使用下方的模拟模型） |
 | 题库与记录、保存失败与筛选稳定性 | `local-instance.js`、`record-filters.js`、`async-surfaces.js`、`custom-mode-switch.js` |
 | 练习入口和响应式布局 | `practice-entry-layout.js`、`responsive-feedback.js` |

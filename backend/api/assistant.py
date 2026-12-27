@@ -8,8 +8,8 @@ from datetime import UTC, datetime
 from itertools import groupby
 from typing import Annotated
 
-from fastapi import APIRouter, Body, Depends, HTTPException, Request
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from fastapi import APIRouter, Depends, HTTPException, Request
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError
 from pydantic_ai import Agent, AgentRunResult, Conversation, RunUsage, UserError, UserPromptPart
 from pydantic_ai.conversation_store import ConversationStore
 from pydantic_ai.messages import ModelMessage, ModelResponse
@@ -63,10 +63,14 @@ def _token_metadata(messages: Iterable[ModelMessage]):
 async def _initialize_conversation(
     result: AgentRunResult[str], *, conversation_store: ConversationStore, created_at: datetime,
 ):
+    # Adapter 把首个提问放进传给 Agent 的会话，new_messages() 只包含此后生成的消息。
     question = next((
         part.content for message in result.all_messages() for part in message.parts
-        if isinstance(part, UserPromptPart) and isinstance(part.content, str)
+        if isinstance(part, UserPromptPart)
     ), "")
+    if not isinstance(question, str):
+        question = " ".join(item for item in question if isinstance(item, str)).strip() or "谱图击拍练习"
+
     # 此时 Adapter 已提交首轮问答，标题写入失败不应让客户端重发。
     try:
         await conversation_store.update(
@@ -92,17 +96,32 @@ def get_rhythm_agent() -> Agent:
 async def chat(
     request: Request,
     engine: DatabaseEngine,
-    conversation_id: Annotated[str, Body(alias="id", embed=True, min_length=1)],
     rhythm_agent: Agent = Depends(get_rhythm_agent),
     conversation_store: ConversationStore = Depends(get_conversation_store),
 ):
+    try:
+        adapter = await VercelAIAdapter.from_request(
+            request,
+            agent=rhythm_agent,
+            conversation_store=conversation_store,
+            allowed_file_url_schemes=frozenset(),
+            sdk_version=7,
+        )
+    except ValidationError as error:
+        raise HTTPException(422, "请求参数格式错误。") from error
+
+    conversation_id = adapter.conversation_id
+    if not conversation_id:
+        raise HTTPException(422, "缺少会话 ID。")
     # "new" 仅标识尚未保存的聊天，正式 ID 始终由 Pydantic AI 分配。
     created_at = None
     if conversation_id == "new":
         conversation_id = Conversation().conversation_id
         created_at = datetime.now(UTC)
-    elif await conversation_store.read_record(conversation_id) is None:
-        raise HTTPException(404, "会话不存在。")
+    else:
+        record = await conversation_store.read_record(conversation_id)
+        if record is None or record.scope != adapter.conversation_scope:
+            raise HTTPException(404, "会话不存在。")
 
     async def on_complete(result: AgentRunResult[str]):
         if created_at is not None:
@@ -110,15 +129,8 @@ async def chat(
         if metadata := _token_metadata(result.new_messages()):
             yield MessageMetadataChunk(message_metadata=metadata)
 
-    return await VercelAIAdapter.dispatch_request(
-        request,
-        agent=rhythm_agent,
-        deps=engine,
-        conversation_store=conversation_store,
-        conversation_id=conversation_id,
-        on_complete=on_complete,
-        sdk_version=7,
-    )
+    stream = adapter.run_stream(deps=engine, conversation_id=conversation_id, on_complete=on_complete)
+    return adapter.streaming_response(stream)
 
 
 @router.get("/conversations")

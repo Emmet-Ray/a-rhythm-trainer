@@ -1,4 +1,4 @@
-import { AISDKError, APICallError, DefaultChatTransport, isTextUIPart, validateUIMessages, type UIMessage } from "ai";
+import { AISDKError, APICallError, DefaultChatTransport, isTextUIPart, validateUIMessages, type FileUIPart, type UIMessage } from "ai";
 import type { ExerciseDraft } from "../exercises/customExercises";
 import { useChat } from "@ai-sdk/react";
 import { useRef, useState } from "react";
@@ -22,8 +22,9 @@ async function listConversations({ signal }: { signal: AbortSignal }): Promise<C
 
 type SavedTurn = { conversation_id: string; entry_ids: string[] };
 type TurnNotice = { text: string; kind: "stopped" | "retry" | "rejected" | "unconfirmed" };
-export type AssistantExercise = ExerciseDraft & { id: string };
-type ExerciseTool = { input: ExerciseDraft; output: AssistantExercise };
+type AssistantExerciseDraft = ExerciseDraft & { fromScoreImage?: boolean };
+export type AssistantExercise = AssistantExerciseDraft & { id: string };
+type ExerciseTool = { input: AssistantExerciseDraft; output: AssistantExercise };
 type PracticeHistoryTool = { input: { exercise_id?: string | null; page?: number }; output: unknown };
 
 export type TokenUsage = {
@@ -55,7 +56,7 @@ function failureNotice(error: Error): TurnNotice {
         return { kind: "retry", text: "助手服务暂时不可用，请稍后重试。" };
       case 403: return { kind: "rejected", text: "请求被拒绝，请检查后端允许的访问来源。" };
       case 404: return { kind: "rejected", text: "对话已不存在，请新建对话。" };
-      case 413: return { kind: "rejected", text: "消息过长，请缩短后再发送。" };
+      case 413: return { kind: "rejected", text: "消息过大，请缩短文字或裁剪图片后再发送。" };
       case 422: return { kind: "rejected", text: "消息格式有误，请检查后重新发送。" };
       case 429: return { kind: "retry", text: "请求过于频繁，请稍后重试。" };
       default: return error.isRetryable ? unconfirmed : { kind: "rejected", text: "请求未被接受，请检查后重试。" };
@@ -171,9 +172,9 @@ export function useConversationChat(active: boolean, conversationId: string | un
       }
     },
   });
-  function sendQuestion(text: string, messageId?: string) {
+  function sendQuestion(text: string, files: FileUIPart[], messageId?: string) {
     setTurnSaved(false);
-    return chat.sendMessage({ text, messageId }, { body: { pydanticAiEntryId: history.data?.headId } });
+    return chat.sendMessage({ files, text: text || undefined, messageId }, { body: { pydanticAiEntryId: history.data?.headId } });
   }
   function regenerateReply(questionId: string) {
     beforeRegeneration.current = chat.messages;

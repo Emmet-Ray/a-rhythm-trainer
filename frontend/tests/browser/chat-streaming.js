@@ -2,12 +2,10 @@
 async page => {
   const check = (value, message) => { if (!value) throw Error(message); };
   await page.setViewportSize({ width: 1280, height: 800 });
-  await page.goto(new URL("/", page.url()).href);
   const input = page.getByRole("textbox", { name: "消息" });
   const log = page.getByRole("log");
   const button = (name, area = page) => area.getByRole("button", { name, exact: true });
-  await input.waitFor();
-  await page.evaluate(() => {
+  await page.addInitScript(() => {
     const request = window.fetch;
     window.fetch = async (url, init) => {
       const response = await request(url, init);
@@ -29,6 +27,8 @@ async page => {
       return new Response(body, { headers: response.headers });
     };
   });
+  await page.goto(new URL("/", page.url()).href);
+  await input.waitFor();
   async function ask(text) {
     await page.evaluate(() => { window.releaseChat = null; });
     await input.fill(text);
@@ -84,6 +84,19 @@ async page => {
   await release();
   await button("发送").waitFor();
 
+  await ask("连续缺拍");
+  await release("text-delta");
+  await log.getByText("我生成的第 1 小节少了一拍。", { exact: true }).waitFor({ timeout: 3000 });
+  await release();
+  await log.getByText(/可以试试只练前两小节/).waitFor({ timeout: 3000 });
+  await button("重新生成").waitFor({ timeout: 3000 });
+  check(await card.count() === 2 && !await log.getByRole("alert").count(), "重试耗尽后显示校验说明，不生成错误卡片");
+  await page.reload();
+  await log.getByText(/可以试试只练前两小节/).waitFor({ timeout: 5000 });
+  await card.nth(1).waitFor({ timeout: 5000 });
+  check(await log.getByRole("article").count() === 2, "刷新后仅恢复成功的练习");
+  check(!await log.getByText(/<system>|create_rhythm_exercise/).count(), "不展示内部工具变更提示");
+
   await page.setViewportSize({ width: 390, height: 844 });
   await ask("出一道听写题");
   await release("tool-output-available");
@@ -94,5 +107,5 @@ async page => {
   await button("停止生成").click();
   await log.getByText("已停止生成").waitFor({ timeout: 3000 });
   check(!await dictation.count() && await card.count() === 2, "停止只移除本轮预览");
-  return "工具纠错、提前预览、保存解锁、小节和布局稳定、失败及停止回收通过";
+  return "工具纠错、失败说明与历史恢复、提前预览、保存解锁、小节和布局稳定、失败及停止回收通过";
 }

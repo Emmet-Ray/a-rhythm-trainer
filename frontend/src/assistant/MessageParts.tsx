@@ -1,8 +1,10 @@
 import * as Popover from "@radix-ui/react-popover";
+import { isFileUIPart } from "ai";
 import { Check, ChevronDown, CircleAlert, Copy, LoaderCircle } from "lucide-react";
 import { lazy, memo, type ReactNode, Suspense, useEffect, useState } from "react";
 import { workspaceModule } from "../exercise-workspace/workspaceModules";
 import AssistantMarkdown from "./AssistantMarkdown";
+import ScoreThumbnail from "./ScoreThumbnail";
 import { messageText, type Message, type TokenUsage } from "./conversations";
 import "../exercises/ExerciseCard.css";
 
@@ -97,7 +99,11 @@ export default memo(function MessageParts({ message, streaming, saved, children 
 }) {
   // step-start 是模型请求的边界，同一轮工具纠错时保留原来的占位。
   const parts = message.parts.filter(part => part.type !== "step-start");
+  const images = message.role === "user" ? parts.filter(isFileUIPart).filter(file => file.url.startsWith("data:image/")) : [];
   const content = parts.map((part, index) => {
+    if (isFileUIPart(part) && images.includes(part)) {
+      return <ScoreThumbnail key={index} file={part} images={images} alt={`上传的谱图 ${images.indexOf(part) + 1}`} />;
+    }
     if (part.type === "text" && part.text) {
       return message.role === "assistant"
         ? <AssistantMarkdown key={index} text={part.text} streaming={streaming && part.state !== "done"} />

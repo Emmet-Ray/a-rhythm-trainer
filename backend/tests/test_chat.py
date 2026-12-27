@@ -3,7 +3,7 @@ import json
 
 import pytest
 from fastapi.testclient import TestClient
-from pydantic_ai import ModelResponse, RequestUsage, Tool, ToolReturnPart
+from pydantic_ai import BinaryContent, ModelResponse, RequestUsage, Tool, ToolReturnPart
 from pydantic_ai.models.function import DeltaToolCall, FunctionModel
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
@@ -17,7 +17,8 @@ CONVERSATIONS_URL = "/api/assistant/conversations"
 
 
 async def respond(messages, info):
-    part = messages[-1].parts[-1]
+    # 工具可用性变化时，框架会在提问或工具结果之后附加说明。
+    part = messages[-1].parts[0]
     if isinstance(part, ToolReturnPart) and part.tool_name == "get_practice_history":
         if part.outcome != "success":
             yield "练习记录读取失败。"
@@ -34,14 +35,26 @@ async def respond(messages, info):
         yield "练习已准备好。"
         return
     question = "出一道击拍题" if isinstance(part, ToolReturnPart) else part.content
+    if isinstance(part, ToolReturnPart) and part.tool_call_id.startswith("invalid_"):
+        if not any(tool.name == "create_rhythm_exercise" for tool in info.function_tools):
+            yield "我生成的第 1 小节少了一拍。"
+            yield "可以试试只练前两小节。"
+            return
+        question = "连续缺拍"
+    from_score_image = not isinstance(question, str) or question == "只练刚才谱图的前两小节"
+    if not isinstance(question, str):
+        assert any(isinstance(item, BinaryContent) and item.is_image and item.data for item in question)
+    if from_score_image:
+        question = "出一道击拍题"
     if question == "我刚才练得怎么样？" or question.startswith("查询练习 "):
         args = question.partition(" ")[2] or "{}"
         yield {0: DeltaToolCall(name="get_practice_history", json_args=args, tool_call_id=f"read_{len(messages)}")}
         return
-    if question in ("出一道击拍题", "出一道听写题", "先出一道缺拍的题", "出题后模拟失败"):
+    if question in ("出一道击拍题", "出一道听写题", "先出一道缺拍的题", "连续缺拍", "出题后模拟失败"):
         args = {
             "mode": "dictation" if "听写" in question else "tapping",
             "name": "四分音符与休止符",
+            "fromScoreImage": from_score_image,
             "exercise": {
                 "timeSignature": {"beats": 2, "beatType": 4},
                 "measures": [
@@ -50,9 +63,11 @@ async def respond(messages, info):
                 ],
             },
         }
-        if question == "先出一道缺拍的题":
+        if question in ("先出一道缺拍的题", "连续缺拍"):
             args["exercise"]["measures"][0]["elements"].pop()
         call_id = "fail_after_tool" if question == "出题后模拟失败" else f"call_{len(messages)}"
+        if question == "连续缺拍":
+            call_id = f"invalid_{len(messages)}"
         yield {0: DeltaToolCall(name="create_rhythm_exercise", json_args=json.dumps(args), tool_call_id=call_id)}
         return
     if question == "模拟失败":
@@ -63,7 +78,8 @@ async def respond(messages, info):
         yield "最后一拍"
     else:
         yield "第一个问题是"
-        yield messages[0].parts[0].content
+        first = messages[0].parts[0].content
+        yield first if isinstance(first, str) else "谱图击拍练习"
 
 
 def create_chat_app():
@@ -197,8 +213,49 @@ def test_cache_and_reasoning_tokens_are_subtotals():
     assert "cachedInputTokens" not in _token_metadata([first, unknown])["usage"]
 
 
+@pytest.mark.parametrize("question", ["", "练习第二小节"])
+def test_image_prompt_creates_tapping_exercise_and_survives_reload(client, question):
+    url = ("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwC"
+           "AAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=")
+    request = submit(question)
+    parts = request["messages"][0]["parts"]
+    if not question:
+        parts.clear()
+    gif = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw=="
+    parts[:0] = [
+        {"type": "file", "mediaType": "image/png", "url": url},
+        {"type": "file", "mediaType": "image/gif", "url": gif},
+    ]
+    response = client.post(CHAT_URL, json=request)
+    conversation_id = saved_id(response)
+    card = next(stream_events(response, "tool-output-available"))["output"]
+    assert card["mode"] == "tapping" and card["fromScoreImage"] is True
+    assert client.get(CONVERSATIONS_URL).json()[0]["title"] == (question or "谱图击拍练习")
+    history = client.get(f"{CONVERSATIONS_URL}/{conversation_id}").json()["messages"]
+    assert history[1]["parts"][0]["output"]["fromScoreImage"] is True
+    first, second, *text = history[0]["parts"]
+    assert [first["url"], second["url"]] == [url, gif]
+    assert [first["mediaType"], second["mediaType"]] == ["image/png", "image/gif"]
+    assert [part["text"] for part in text] == ([question] if question else [])
+
+
+def test_chat_drops_external_attachments(client):
+    request = submit("练习")
+    external = "https://example.org/score.png"
+    inline = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw=="
+    request["messages"][0]["parts"].extend([
+        {"type": "file", "mediaType": "image/png", "url": external},
+        {"type": "file", "mediaType": "image/gif", "url": inline},
+    ])
+    with pytest.warns(UserWarning, match="allowed_file_url_schemes"):
+        conversation_id = saved_id(client.post(CHAT_URL, json=request))
+    history = client.get(f"{CONVERSATIONS_URL}/{conversation_id}").json()
+    assert [part["url"] for part in history["messages"][0]["parts"] if part["type"] == "file"] == [inline]
+
+
 def test_invalid_chat_request(client):
     assert client.post(CHAT_URL, json=submit("问题", conversation_id="missing")).status_code == 404
+    assert client.post(CHAT_URL, json=submit("问题", conversation_id="")).status_code == 422
     response = client.post(CHAT_URL, json={"trigger": "submit-message", "id": "new", "messages": [42]})
     assert response.status_code == 422
     assert client.get(CONVERSATIONS_URL).json() == []
@@ -283,6 +340,62 @@ def test_incomplete_measure_requires_correction(client):
     result, = stream_events(response, "tool-output-available")
     assert result["output"] == card["output"]
     assert len(card["output"]["exercise"]["measures"][0]["elements"]) == 2
+
+
+@pytest.mark.parametrize("bad_note", ["quarter", "note"])
+def test_model_explains_invalid_score_after_one_correction(client, bad_note):
+    can_generate = []
+    explanation = "我生成的节奏有误。请指定要练的小节。"
+
+    async def invalid_score(messages, info):
+        can_generate.append(any(tool.name == "create_rhythm_exercise" for tool in info.function_tools))
+        part = messages[-1].parts[0]
+        if not can_generate[-1]:
+            assert part.outcome == "retried" and part.tool_call_id == "bad_2"
+            issue = part.content[0]
+            if bad_note == "quarter":
+                assert "第 2 小节" in issue["msg"] and "第 3 小节" in issue["msg"]
+            else:
+                assert issue["loc"][-1] == "noteValue"
+            yield explanation
+            return
+        if part.content == "出一道击拍题" or (isinstance(part, ToolReturnPart) and part.outcome == "success"):
+            async for chunk in respond(messages, info):
+                yield chunk
+            return
+        values = ("half", bad_note if len(can_generate) > 1 else "whole", "whole")
+        args = {
+            "name": "读谱", "mode": "tapping",
+            "exercise": {
+                "timeSignature": {"beats": 2, "beatType": 4},
+                "measures": [{"elements": [{"kind": "note", "noteValue": value}]} for value in values],
+            },
+        }
+        yield {0: DeltaToolCall(name="create_rhythm_exercise", json_args=json.dumps(args), tool_call_id=f"bad_{len(can_generate)}")}
+
+    agent = create_rhythm_agent(FunctionModel(stream_function=invalid_score))
+    request = submit("把这个做成击拍练习")
+    url = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw=="
+    request["messages"][0]["parts"].insert(0, {"type": "file", "mediaType": "image/gif", "url": url})
+    client.app.dependency_overrides[get_rhythm_agent] = lambda: agent
+    response = client.post(CHAT_URL, json=request)
+    assert can_generate == [True, True, False]
+    assert not list(stream_events(response, "error"))
+    assert not list(stream_events(response, "tool-output-available"))
+    reply = "".join(event["delta"] for event in stream_events(response, "text-delta"))
+    assert reply == explanation
+    conversation_id = saved_id(response)
+    history = client.get(f"{CONVERSATIONS_URL}/{conversation_id}").json()["messages"]
+    assert history[0]["parts"][0]["url"] == url
+    assert history[-1]["parts"][-1]["text"] == reply
+    usage = history[-1]["metadata"]["usage"]
+    entries = client.portal.call(client.app.state.resources.conversation_store.load_entries, conversation_id)
+    assert usage["outputTokens"] == sum(e.message.usage.output_tokens for e in entries if isinstance(e.message, ModelResponse))
+    assert next(stream_events(response, "message-metadata"))["messageMetadata"]["usage"] == usage
+    follow_up = client.post(CHAT_URL, json=submit("出一道击拍题", "2", conversation_id))
+    assert saved_id(follow_up) == conversation_id
+    assert can_generate[3]
+    assert next(stream_events(follow_up, "tool-output-available"))["output"]["mode"] == "tapping"
 
 
 def generate_card(client, question, conversation_id="new", message_id="1"):
@@ -429,7 +542,7 @@ def test_tool_schema_describes_score_to_model():
     def resolve(node):
         return schema["$defs"][node["$ref"].split("/")[-1]] if "$ref" in node else node
 
-    assert set(schema["properties"]) == {"name", "mode", "exercise"}
+    assert set(schema["properties"]) == {"name", "mode", "exercise", "fromScoreImage"}
     assert schema["additionalProperties"] is False
     score = resolve(schema["properties"]["exercise"])
     assert set(score["required"]) == {"timeSignature", "measures"}

@@ -114,6 +114,7 @@ class RhythmExercise(RhythmModel):
     @model_validator(mode="after")
     def validate_music(self) -> Self:
         previous = None
+        errors = []
         for index, measure in enumerate(self.measures, 1):
             first = measure.elements[0]
             try:
@@ -121,8 +122,10 @@ class RhythmExercise(RhythmModel):
                 if isinstance(first, Note) and first.tieFromPrevious is True and not isinstance(previous, Note):
                     raise ValueError("延音需要前一小节以普通音符结束。")
             except ValueError as error:
-                raise ValueError(f"第 {index} 小节：{error}") from None
+                errors.append(f"第 {index} 小节：{error}")
             previous = measure.elements[-1]
+        if errors:
+            raise ValueError("\n".join(errors))
         return self
 
 

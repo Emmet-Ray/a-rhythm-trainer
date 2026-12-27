@@ -33,7 +33,8 @@
     "remark-gfm": "^4.0.1",
     "remend": "^1.5.3",
     "spessasynth_lib": "4.4.0",
-    "vexflow": "^5.0.0"
+    "vexflow": "^5.0.0",
+    "yet-another-react-lightbox": "^3.33.3"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

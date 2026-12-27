@@ -50,17 +50,19 @@ Docker 将数据库保存在 `backend-data` 卷的 `/var/lib/rhythm-trainer`；�
 | 自定义题库 | [api/custom_exercises.py](api/custom_exercises.py) |
 | 练习记录与本地数据管理 | [api/local_data.py](api/local_data.py) |
 
-`POST /api/assistant/chat` 使用 Vercel AI SDK 7 的消息和流式响应格式。浏览器只提交当前提问。首轮请求使用 `id: "new"`，后端由 Pydantic AI 分配正式 ID，并通过 `data-conversation-saved` 事件返回。追问使用正式 ID，指定不存在的会话会返回 404。Pydantic AI 适配器从会话库加载历史并将上下文发给 DeepSeek。回复成功后整轮保存，失败或中途停止的轮次不写入历史。422 响应可能包含输入内容，流式错误可能包含上游异常原文。请勿提交敏感信息。
+`POST /api/assistant/chat` 使用 Vercel AI SDK 7 的消息和流式响应格式。浏览器只提交当前提问。首轮请求使用 `id: "new"`，后端由 Pydantic AI 分配正式 ID，并通过 `data-conversation-saved` 事件返回。追问使用正式 ID，指定不存在的会话会返回 404。Pydantic AI 适配器从会话库加载历史并将上下文发给 DeepSeek。回复成功后整轮保存，失败或中途停止的轮次不写入历史。请求格式错误返回 422，流式错误可能包含上游异常原文。请勿提交敏感信息。
 
 成功回复通过 `message-metadata` 返回 `usage.inputTokens` 和 `usage.outputTokens`。用量按本轮所有模型请求汇总，包括每次请求携带的上下文、工具调用和纠错。输入已含缓存命中量 `cachedInputTokens`，输出已含推理用量 `reasoningTokens`。任一请求缺少缓存统计时省略缓存明细。历史只在该轮最后一条助手消息上提供同样的用量。模型未报告用量时省略 `usage`。
 
-助手用 `create_rhythm_exercise` 工具生成击拍或听写练习。Pydantic AI 根据嵌套的谱面模型生成工具参数 Schema，结构或音乐规则校验失败时会将错误反馈给模型。工具成功后返回练习 ID、模式、题名和校验后的完整谱面。卡片只使用成功结果。Vercel AI Adapter 随对话保存和恢复工具输入与结果，听写答案也在会话数据中。
+浏览器支持一次选择多张 PNG、JPEG、WebP 或 GIF 谱图，限制单张原图 6 MiB、每轮合计 24 MiB、最长边 8192 像素。每张图通过 SDK 的 `file` 消息部分以内联 data URL 发送。生产环境 Nginx 限制整个聊天请求体为 34 MiB。后端由适配器解析消息并忽略外部文件链接，不重复执行浏览器的选图检查。模型默认按图片顺序合成一道击拍练习。原图会发给 DeepSeek，成功后保存在本地会话库，后续对话也会携带图片历史。上传前请裁掉无关内容，练习前请核对谱面。
+
+助手用 `create_rhythm_exercise` 工具生成击拍或听写练习。Pydantic AI 根据嵌套的谱面模型生成工具参数 Schema，结构或音乐规则校验失败时会将错误反馈给模型修正一次。再次失败时，本轮撤下出题工具，由模型根据最后一次校验结果简述问题并建议下一步。这次解释也计入本轮用量。回复完成后，用户可以沿用原图继续追问，下一轮恢复出题工具。工具成功后返回练习 ID、模式、题名和校验后的完整谱面。模型通过 `fromScoreImage` 逐题标记是否转写自本轮或历史谱图，省略时默认为否。卡片只使用成功结果。Vercel AI Adapter 随对话保存和恢复工具输入与结果，听写答案也在会话数据中。
 
 用户询问表现或要求针对表现出题时，助手可调用 `get_practice_history` 读取当前会话的已保存练习。后端仅匹配本会话成功生成的 AI 题目 ID、模式和规范化谱面。未指定题目时按档案最近活动时间选择，指定题目无记录时返回空。每页最多 20 次原始尝试，第 1 页最新，页内从旧到新。未保存的练习不会出现在查询结果里。
 
 查询结果包含逐拍判定或听写作答等原始数据，发送给模型并随成功对话保存。查询工具设为 `redacted`，浏览器能收到调用参数和执行状态，工具结果和错误详情用占位符替代。对话中显示查询状态和助手给出的分析。删除练习档案不会清除对话中已保存的查询结果。
 
-`GET /api/assistant/conversations` 按创建时间倒序返回会话摘要。首轮成功保存后，标题取首次提问合并空白后的前 40 个字符，创建时间以首轮请求开始时间为准，存入 Harness 会话的 `metadata.created_at`。追问不修改标题或创建时间。
+`GET /api/assistant/conversations` 按创建时间倒序返回会话摘要。首轮成功保存后，标题取首次提问合并空白后的前 40 个字符，纯图片提问使用“谱图击拍练习”。创建时间以首轮请求开始时间为准，存入 Harness 会话的 `metadata.created_at`。追问不修改标题或创建时间。
 
 `GET /api/assistant/conversations/{conversation_id}` 返回当前历史和最后一条存储记录的 ID，不存在时返回 404。后续提问通过 `pydanticAiEntryId` 携带读取或上次保存时的记录 ID。如果另一个标签页已续写对话，适配器会拒绝过期请求，刷新页面后再提问。
 

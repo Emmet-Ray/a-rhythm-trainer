@@ -1,6 +1,9 @@
 import { useNavigationType } from "react-router";
+import { isFileUIPart } from "ai";
 import { messageText, useConversationChat } from "./conversations";
-import { ArrowDown, ArrowUp, RefreshCw, Square } from "lucide-react";
+import { scoreImageTypes, useScoreImages } from "./scoreImage";
+import ScoreThumbnail from "./ScoreThumbnail";
+import { ArrowDown, ArrowUp, ImagePlus, RefreshCw, Square, X } from "lucide-react";
 import { Fragment, Suspense, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { conversationPath, VisitsContext } from "../navigation/usePageNavigation";
 import { preloadable } from "../navigation/preloadable";
@@ -25,6 +28,8 @@ export default function Assistant({ active, conversationId, onCreated }: Assista
   const lastQuestion = messages.findLast(message => message.role === "user");
   const savedIds = useMemo(() => new Set(history.data?.messages.map(message => message.id)), [history.data]);
   const [draft, setDraft] = useState("");
+  const scores = useScoreImages();
+  const fileInput = useRef<HTMLInputElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   const log = useRef<HTMLDivElement>(null);
   const turns = useRef<HTMLDivElement>(null);
@@ -37,6 +42,7 @@ export default function Assistant({ active, conversationId, onCreated }: Assista
     // 首轮保存只补上地址，保留生成期间输入的下一句（包括正在其他栏目时）。
     if (draftId || (active && navigation !== "REPLACE")) {
       setDraft("");
+      scores.clear();
       setFollowing(true);
     }
     setDraftId(conversationId);
@@ -64,17 +70,22 @@ export default function Assistant({ active, conversationId, onCreated }: Assista
 
   if (!active) return null;
 
-  function send(text = draft.trim(), messageId?: string) {
-    if (!text || busy) return;
+  const canSend = scores.attachments.length === scores.files.length && (scores.files.length > 0 || !!draft.trim());
+  function send() {
+    if (!canSend || busy) return;
     setFollowing(true);
-    void sendQuestion(text, messageId);
-    if (!messageId) setDraft("");
+    void sendQuestion(draft.trim(), scores.files);
+    setDraft("");
+    scores.clear();
     input.current?.focus();
   }
 
   function retryLastQuestion() {
     // 失败的轮次不在服务端历史中，不能用 regenerate。
-    if (lastQuestion) send(messageText(lastQuestion), lastQuestion.id);
+    if (!lastQuestion || busy) return;
+    setFollowing(true);
+    void sendQuestion(messageText(lastQuestion), lastQuestion.parts.filter(isFileUIPart), lastQuestion.id);
+    input.current?.focus();
   }
 
   function regenerateLastReply() {
@@ -87,6 +98,7 @@ export default function Assistant({ active, conversationId, onCreated }: Assista
     chat.setMessages([]);
     chat.clearError();
     setDraft("");
+    scores.clear();
     input.current?.focus();
   }
 
@@ -136,7 +148,32 @@ export default function Assistant({ active, conversationId, onCreated }: Assista
           </div>
         )}
         <form className="assistant-composer" onSubmit={event => { event.preventDefault(); send(); }}>
-          <textarea ref={input} aria-label="消息" rows={1} placeholder={empty ? "问个节奏问题，或让我出一道练习题…" : "继续提问…"}
+          {scores.attachments.length > 0 && <div className="score-attachments">
+            {scores.attachments.map((item, index) => <div className="score-attachment" key={index}>
+              {item.type === "ready" ? <ScoreThumbnail file={item.file} images={scores.files} alt={`待发送的谱图 ${index + 1}`} /> :
+                item.type === "loading" ? <span role="status">正在读取谱图…</span> :
+                  <span role="alert">{item.message}</span>}
+              <button type="button" aria-label={`移除谱图 ${index + 1}`} title="移除谱图" onClick={() => {
+                scores.remove(item);
+                input.current?.focus();
+              }}><X size={16} /></button>
+            </div>)}
+          </div>}
+          <input hidden multiple ref={fileInput} type="file" accept={scoreImageTypes.join(",")} onChange={event => {
+            const files = event.currentTarget.files;
+            if (files?.length) void scores.add(files);
+            event.currentTarget.value = "";
+            input.current?.focus();
+          }} />
+          <button type="button" className="attach-score" aria-label="上传谱图" title="可多选或粘贴谱图，按顺序生成击拍练习"
+            onClick={() => fileInput.current?.click()}><ImagePlus size={21} /></button>
+          <textarea ref={input} aria-label="消息" rows={1}
+            placeholder={scores.files.length ? "直接发送生成击拍练习…" : empty ? "问个节奏问题，或让我出一道练习题…" : "继续提问…"}
+            onPaste={event => {
+              if (!event.clipboardData.files.length) return;
+              event.preventDefault();
+              void scores.add(event.clipboardData.files);
+            }}
             onFocus={() => { void messageModule.preload(); }}
             value={draft} onChange={event => setDraft(event.target.value)}
             onKeyDown={event => {
@@ -153,7 +190,7 @@ export default function Assistant({ active, conversationId, onCreated }: Assista
               event.preventDefault();
               void stop();
             }}><Square size={16} fill="currentColor" /></button>
-            : <button type="submit" aria-label="发送" title="发送 (Enter)" disabled={!draft.trim()}><ArrowUp size={22} /></button>}
+            : <button type="submit" aria-label="发送" title="发送 (Enter)" disabled={!canSend}><ArrowUp size={22} /></button>}
         </form>
       </>}
     </section>

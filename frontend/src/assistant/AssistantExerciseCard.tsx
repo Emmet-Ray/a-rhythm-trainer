@@ -29,6 +29,7 @@ export default memo(function AssistantExerciseCard({ item, saved }: { item: Assi
         onClick={() => { playback?.stop(); setOpen(true); }}>
         <Icon size={16} aria-hidden="true" />{dictation ? "开始听写" : "开始击拍"}
       </button>
+      {item.fromScoreImage && <small className="score-image-hint">AI 根据谱图识别生成，练习前请核对节奏。</small>}
     </>} />
     {open && <ExerciseDialog item={{ ...item, exercise }} onClose={() => setOpen(false)} />}
   </>;

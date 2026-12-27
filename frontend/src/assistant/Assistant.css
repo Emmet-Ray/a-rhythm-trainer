@@ -61,6 +61,8 @@
 .assistant-message:empty { display: none; }
 .assistant-message[data-role="user"] { display: flex; flex-direction: column; align-items: flex-end; margin-bottom: 4px; }
 .assistant-message[data-role="user"] > p { max-width: 85%; white-space: pre-wrap; background: var(--accent-soft); border-radius: 18px 18px 4px; padding: 10px 16px; }
+.assistant-message .score-thumbnail:last-child { margin-bottom: 16px; }
+.assistant-message .score-thumbnail + :is(.score-thumbnail, p) { margin-top: 8px; }
 .assistant-message > .assistant-markdown + * { margin-top: 14px; }
 .assistant-message .message-actions { display: flex; align-items: center; gap: 6px; margin-top: 5px; font-size: 13px; }
 .assistant-message[data-role="user"] .message-actions { flex-direction: row-reverse; }
@@ -98,7 +100,7 @@
 }
 @keyframes assistant-tool-spin { to { transform: rotate(1turn); } }
 .assistant-composer {
-  display: flex; align-items: flex-end; position: relative; gap: 12px; padding: 10px 10px 10px 20px;
+  display: flex; flex-wrap: wrap; align-items: flex-end; position: relative; gap: 10px; padding: 10px;
   border: 1px solid var(--ds-line); border-radius: 24px; background: var(--ds-surface);
   box-shadow: 0 4px 18px color-mix(in srgb, var(--ds-ink) 7%, transparent);
 }
@@ -111,13 +113,29 @@
 .assistant .assistant-composer button { display: grid; flex: none; place-items: center; width: 42px; min-height: 42px; padding: 0; border: none; border-radius: 50%; color: var(--ds-on-primary); background: var(--accent); box-shadow: none; }
 .assistant .assistant-composer button:hover:not(:disabled) { background: var(--ds-primary-hover); }
 .assistant .assistant-composer button:disabled { background: var(--ds-disabled); color: var(--muted); box-shadow: none; }
+.assistant .assistant-composer .attach-score { color: var(--ds-muted); background: transparent; }
+.assistant .assistant-composer .attach-score:hover:not(:disabled) { background: var(--ds-tint); color: var(--accent); }
+.score-attachments { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 10px; max-height: 25dvh; overflow-y: auto; padding: 4px; }
+.score-attachment { display: flex; max-width: 100%; align-items: center; gap: 4px; font-size: 14px; }
+.score-attachment img { width: 120px; height: min(76px, 20dvh); object-fit: contain; border: 1px solid var(--ds-line); border-radius: 10px; }
+.score-attachment:only-child img { width: auto; height: auto; max-width: min(180px, 100%); max-height: min(92px, 20dvh); }
+.score-attachment [role="alert"] { color: var(--ds-error); }
+.assistant .score-attachment button { flex: none; align-self: flex-start; width: 30px; min-height: 30px; color: var(--ds-muted); background: var(--ds-subtle); }
+.assistant button.score-thumbnail {
+  display: block; width: fit-content; max-width: min(100%, 480px); min-height: 0; padding: 0;
+  cursor: zoom-in; border: none; border-radius: 12px; background: transparent; box-shadow: none;
+}
+.assistant .score-attachment .score-thumbnail { max-width: calc(100% - 34px); }
+.assistant .score-thumbnail img { display: block; max-width: 100%; }
+.assistant-message .score-thumbnail img { max-height: 280px; border: 1px solid var(--ds-line); border-radius: 12px; }
+.assistant .score-thumbnail:hover:not(:disabled) img { border-color: var(--accent); }
 .assistant-composer button.jump-latest { border: 1px solid var(--line); color: var(--ds-ink); background: var(--ds-surface); }
 @container assistant (min-width: 900px) {
   .assistant-composer button.jump-latest { position: absolute; bottom: 10px; left: calc(100% + 16px); }
 }
 .assistant .assistant-composer .jump-latest:hover:not(:disabled) { background: var(--ds-subtle); }
 @media (max-width: 540px) {
-  .assistant-composer { gap: 8px; padding: 8px 8px 8px 14px; }
+  .assistant-composer { gap: 6px; padding: 8px; }
   .assistant-welcome { margin-bottom: 4px; }
 }
 @media (max-height: 560px) {
@@ -127,6 +145,7 @@
 
 .assistant-log .exercise-card { margin-bottom: 20px; }
 .assistant-log .exercise-card-score { min-height: 108px; }
+.score-image-hint { flex-basis: 100%; font-size: 13px; line-height: 1.5; color: var(--ds-muted); }
 .assistant-log .exercise-start:disabled { background: var(--ds-disabled); border-color: var(--ds-line); color: var(--ds-muted); }
 .exercise-placeholder .assistant-tool-status { height: 27px; margin: 0; }
 .exercise-placeholder-score { display: grid; align-items: center; height: 162px; }
