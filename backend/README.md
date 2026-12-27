@@ -46,13 +46,17 @@ Docker 将数据库保存在 `backend-data` 卷的 `/var/lib/rhythm-trainer`；�
 
 | 接口族 | 源码入口 |
 | --- | --- |
-| 节奏助手 | [模型与出题工具](assistant.py)、[流式对话与会话管理](api/assistant.py) |
+| 节奏助手 | [模型、出题与练习查询工具](assistant.py)、[流式对话与会话管理](api/assistant.py) |
 | 自定义题库 | [api/custom_exercises.py](api/custom_exercises.py) |
 | 练习记录与本地数据管理 | [api/local_data.py](api/local_data.py) |
 
 `POST /api/assistant/chat` 使用 Vercel AI SDK 7 的消息和流式响应格式。浏览器只提交当前提问。首轮请求使用 `id: "new"`，后端由 Pydantic AI 分配正式 ID，并通过 `data-conversation-saved` 事件返回。追问使用正式 ID，指定不存在的会话会返回 404。Pydantic AI 适配器从会话库加载历史并将上下文发给 DeepSeek。回复成功后整轮保存，失败或中途停止的轮次不写入历史。422 响应可能包含输入内容，流式错误可能包含上游异常原文。请勿提交敏感信息。
 
 助手用 `create_rhythm_exercise` 工具生成击拍或听写练习。Pydantic AI 根据嵌套的谱面模型生成工具参数 Schema，结构或音乐规则校验失败时会将错误反馈给模型。工具成功后返回练习 ID、模式、题名和校验后的完整谱面。卡片只使用成功结果。Vercel AI Adapter 随对话保存和恢复工具输入与结果，听写答案也在会话数据中。
+
+用户询问表现或要求针对表现出题时，助手可调用 `get_practice_history` 读取当前会话的已保存练习。后端仅匹配本会话成功生成的 AI 题目 ID、模式和规范化谱面。未指定题目时按档案最近活动时间选择，指定题目无记录时返回空。每页最多 20 次原始尝试，第 1 页最新，页内从旧到新。未保存的练习不会出现在查询结果里。
+
+查询结果包含逐拍判定或听写作答等原始数据，发送给模型并随成功对话保存。查询工具设为 `redacted`，浏览器能收到调用参数和执行状态，工具结果和错误详情用占位符替代。对话中显示查询状态和助手给出的分析。删除练习档案不会清除对话中已保存的查询结果。
 
 `GET /api/assistant/conversations` 按创建时间倒序返回会话摘要。首轮成功保存后，标题取首次提问合并空白后的前 40 个字符，创建时间以首轮请求开始时间为准，存入 Harness 会话的 `metadata.created_at`。追问不修改标题或创建时间。
 

@@ -3,8 +3,9 @@
 from collections import Counter
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
-from sqlalchemy import select, func, case
+from sqlalchemy import select, func, case, tuple_
 from sqlalchemy.orm import Session
+from domain.rhythm import RhythmExercise, score_identity
 from .practice_records import PracticeRecord, PracticeAttempt, record_fields, attempt_fields, find_record
 
 R, A = PracticeRecord, PracticeAttempt
@@ -99,6 +100,20 @@ def lookup_record_history(session: Session, target: dict) -> dict | None:
     if row is None:
         return None
     return _attempt_page(session, row, 1, 20)
+
+
+def latest_practice_history(
+    session: Session, *, source: str, exercises: dict[tuple[str, str], RhythmExercise], page: int,
+) -> dict | None:
+    """在给定的 (题目 ID, 模式) 和谱面中，选择最近有练习活动的档案。"""
+    candidates = session.scalars(select(R).where(
+        R.source == source, tuple_(R.exercise_id, R.mode).in_(list(exercises)),
+    ).order_by(func.julianday(R.updated_at).desc(), R.id.desc()))
+    for row in candidates:
+        exercise = exercises[row.exercise_id, row.mode]
+        if score_identity(row.exercise) == score_identity(exercise):
+            return _attempt_page(session, row, page, 20)
+    return None
 
 
 def query_record_progress(session: Session, targets: list[dict]) -> list[dict | None]:

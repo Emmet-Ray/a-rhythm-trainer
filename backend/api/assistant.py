@@ -13,7 +13,7 @@ from pydantic_ai import Agent, AgentRunResult, Conversation, UserError, UserProm
 from pydantic_ai.conversation_store import ConversationStore
 from pydantic_ai.ui.vercel_ai import VercelAIAdapter
 
-from api.dependencies import get_conversation_store
+from api.dependencies import DatabaseEngine, get_conversation_store
 from api.http_policy import OriginCheckedRoute
 from assistant import create_rhythm_agent
 
@@ -64,6 +64,7 @@ def get_rhythm_agent() -> Agent:
 @router.post("/chat")
 async def chat(
     request: Request,
+    engine: DatabaseEngine,
     conversation_id: Annotated[str, Body(alias="id", embed=True, min_length=1)],
     rhythm_agent: Agent = Depends(get_rhythm_agent),
     conversation_store: ConversationStore = Depends(get_conversation_store),
@@ -81,6 +82,7 @@ async def chat(
     return await VercelAIAdapter.dispatch_request(
         request,
         agent=rhythm_agent,
+        deps=engine,
         conversation_store=conversation_store,
         conversation_id=conversation_id,
         on_complete=on_complete,

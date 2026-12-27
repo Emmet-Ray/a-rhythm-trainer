@@ -46,6 +46,12 @@
 .assistant .turn-notice button { flex: none; min-height: 36px; padding: 6px 14px; border-radius: 18px; box-shadow: none; font-size: 14px; }
 .assistant-log [role="alert"] { color: var(--ds-error); }
 .assistant-log [role="status"] { color: var(--muted); }
+.assistant-tool-status { display: flex; align-items: center; gap: 7px; margin-bottom: 12px; font-size: 14px; line-height: 1.6; }
+.assistant-tool-status[data-state="failed"] svg { color: var(--ds-error); }
+@media (prefers-reduced-motion: no-preference) {
+  .assistant-tool-status[data-state="pending"] svg { animation: assistant-tool-spin 1s linear infinite; }
+}
+@keyframes assistant-tool-spin { to { transform: rotate(1turn); } }
 .assistant-composer { padding: 16px 14px 12px 20px; border: 1px solid var(--line); border-radius: 22px; box-shadow: 0 4px 18px color-mix(in srgb, var(--ds-ink) 7%, transparent); }
 .assistant-composer:focus-within { border-color: var(--accent); }
 .assistant-composer textarea { display: block; field-sizing: content; width: 100%; min-height: 3.3em; max-height: 25dvh; resize: none; padding: 0; border: none; background: transparent; color: inherit; font: inherit; font-size: 16px; }

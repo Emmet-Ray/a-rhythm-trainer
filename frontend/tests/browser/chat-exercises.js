@@ -64,8 +64,12 @@ async page => {
   await button(dictation, "开始听写").click();
   await dialog.getByRole("region", { name: "节奏听写区" }).waitFor();
   check(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth + 1), "窄屏工作区溢出");
+  const saved = page.waitForResponse(response =>
+    new URL(response.url()).pathname === "/api/local-data/records" &&
+    response.request().method() === "POST" && response.request().postDataJSON().mode === "dictation");
   await button(dialog, "查看答案").click();
   await button(dialog, "返回作答").waitFor();
+  check((await saved).ok(), "听写练习已保存");
   // 模拟工具整理过谱面的情况。历史中模型只提交了一小节，工具最终返回两小节。
   await page.route("**/api/assistant/conversations/*", async route => {
     const response = await route.fetch();
@@ -80,6 +84,14 @@ async page => {
   await tapping.getByRole("group", { name: "第 2 小节谱面" }).waitFor({ timeout: 3000 });
   check(page.url() === chatUrl && !await dialog.count(), "刷新恢复对话，不重开弹窗");
   check(await log.locator("article, p[data-role]").evaluateAll(nodes => nodes.map(n => n.tagName).join()) === "P,ARTICLE,P,P,ARTICLE,P", "恢复消息顺序");
+  await input.fill("我刚才练得怎么样？");
+  await input.press("Enter");
+  const analysis = log.getByText("这次听写看过答案。", { exact: true });
+  await analysis.waitFor();
+  const queried = log.getByRole("status").filter({ hasText: "已查询练习记录" });
+  await queried.waitFor();
+  check(!(await log.innerText()).includes("[REDACTED]"), "不展示工具结果占位符");
+  check(await log.getByRole("article").count() === 2, "查询成绩不新增练习卡片");
   await input.fill("出题后模拟失败");
   await input.press("Enter");
   await log.getByRole("alert").filter({ hasText: "回复失败" }).waitFor();
@@ -89,11 +101,14 @@ async page => {
   await tapping.nth(1).waitFor();
   await page.reload();
   await tapping.nth(1).waitFor();
+  await analysis.waitFor();
+  await queried.waitFor();
+  check(!/正在生成练习|正在查询练习记录|\[REDACTED\]/.test(await log.innerText()), "恢复后只显示完成状态");
   check(await tapping.count() === 2 && await dictation.count() === 1, "失败的工具调用不能生成练习卡片");
   await tapping.nth(1).locator(".vf-notehead").first().waitFor();
   await page.waitForFunction(() => {
     const log = document.querySelector('[role="log"]');
     return log.scrollHeight - log.scrollTop - log.clientHeight < 5;
   }, undefined, { timeout: 3000 });
-  return "谱面预览、试听、悬浮练习、编辑保护、保存副本、听写隐藏、刷新与纠错通过";
+  return "谱面预览、试听、悬浮练习、编辑保护、保存副本、听写隐藏、成绩追问、刷新与纠错通过";
 }

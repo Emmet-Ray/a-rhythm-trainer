@@ -24,10 +24,11 @@ type SavedTurn = { conversation_id: string; entry_ids: string[] };
 type TurnNotice = { text: string; kind: "stopped" | "retry" | "rejected" | "unconfirmed" };
 export type AssistantExercise = ExerciseDraft & { id: string };
 type ExerciseTool = { input: ExerciseDraft; output: AssistantExercise };
+type PracticeHistoryTool = { input: { exercise_id?: string | null; page?: number }; output: unknown };
 
 type Message = UIMessage<unknown, {
   "conversation-saved": SavedTurn;
-}, { create_rhythm_exercise: ExerciseTool }> & { notice?: TurnNotice };
+}, { create_rhythm_exercise: ExerciseTool; get_practice_history: PracticeHistoryTool }> & { notice?: TurnNotice };
 type Conversation = { id: string; headId: string; messages: Message[] };
 
 export function messageText(message: Message) {

@@ -5,6 +5,7 @@ import pytest
 from fastapi.testclient import TestClient
 from pydantic_ai import Tool, ToolReturnPart
 from pydantic_ai.models.function import DeltaToolCall, FunctionModel
+from sqlalchemy.exc import SQLAlchemyError
 
 from api.assistant import get_rhythm_agent
 from assistant import create_rhythm_agent, create_rhythm_exercise
@@ -16,12 +17,26 @@ CONVERSATIONS_URL = "/api/assistant/conversations"
 
 async def respond(messages, info):
     part = messages[-1].parts[-1]
+    if isinstance(part, ToolReturnPart) and part.tool_name == "get_practice_history":
+        if part.outcome != "success":
+            yield "练习记录读取失败。"
+        elif not part.content:
+            yield "没有查到练习记录。"
+        elif part.content["record"]["mode"] == "dictation":
+            yield "这次听写看过答案。" if part.content["attempts"][-1]["viewedAnswer"] else "这次听写没看答案。"
+        else:
+            yield "已读取击拍记录。"
+        return
     if isinstance(part, ToolReturnPart) and part.outcome == "success":
         if part.tool_call_id == "fail_after_tool":
             raise RuntimeError("private provider error")
         yield "练习已准备好。"
         return
     question = "出一道击拍题" if isinstance(part, ToolReturnPart) else part.content
+    if question == "我刚才练得怎么样？" or question.startswith("查询练习 "):
+        args = question.partition(" ")[2] or "{}"
+        yield {0: DeltaToolCall(name="get_practice_history", json_args=args, tool_call_id=f"read_{len(messages)}")}
+        return
     if question in ("出一道击拍题", "出一道听写题", "先出一道缺拍的题", "出题后模拟失败"):
         args = {
             "mode": "dictation" if "听写" in question else "tapping",
@@ -224,6 +239,121 @@ def test_incomplete_measure_requires_correction(client):
     result, = stream_events(response, "tool-output-available")
     assert result["output"] == card["output"]
     assert len(card["output"]["exercise"]["measures"][0]["elements"]) == 2
+
+
+def generate_card(client, question, conversation_id="new", message_id="1"):
+    response = client.post(CHAT_URL, json=submit(question, message_id, conversation_id))
+    return saved_id(response), next(stream_events(response, "tool-output-available"))["output"]
+
+
+def save_practice(client, card, attempts, updated_at, *, source="ai"):
+    record = {
+        "id": attempts[0]["id"], "source": source, "exerciseId": card["id"], "mode": card["mode"],
+        "title": card["name"], "exercise": card["exercise"], "startedAt": updated_at,
+        "updatedAt": updated_at, "attempts": attempts,
+    }
+    result = client.post("/api/local-data/records", json=record)
+    assert result.status_code == 200, result.text
+    return result.json()["id"]
+
+
+def ask_about_practice(client, conversation_id, message_id, **args):
+    question = "查询练习 " + json.dumps(args) if args else "我刚才练得怎么样？"
+    response = client.post(CHAT_URL, json=submit(question, message_id, conversation_id))
+    assert saved_id(response) == conversation_id
+    history = client.get(f"{CONVERSATIONS_URL}/{conversation_id}")
+    call, = stream_events(response, "tool-input-available")
+    result, = stream_events(response, "tool-output-available")
+    assert call["toolName"] == "get_practice_history" and call["input"] == args
+    assert result["toolCallId"] == call["toolCallId"] and result["output"] == "[REDACTED]"
+    restored, = [
+        part for message in history.json()["messages"] for part in message["parts"]
+        if part.get("toolCallId") == call["toolCallId"]
+    ]
+    assert restored["type"] == "tool-get_practice_history" and restored["state"] == "output-available"
+    assert restored["output"] == "[REDACTED]"
+    for text in (response.text, history.text):
+        assert "timingEvents" not in text and "answerMeasures" not in text
+    # UI 隐藏原始记录，检查 Harness 保存的本轮工具结果。
+    entries = client.portal.call(client.app.state.resources.conversation_store.load_entries, conversation_id)
+    part, = [
+        part for entry in entries if entry.message.run_id == entries[-1].message.run_id
+        for part in entry.message.parts if isinstance(part, ToolReturnPart)
+    ]
+    assert part.tool_name == "get_practice_history" and part.outcome == "success"
+    return part.content
+
+
+def test_practice_history_is_scoped_to_successful_cards_after_restart():
+    headers = {"Origin": "http://localhost:5173"}
+    with TestClient(create_chat_app(), headers=headers) as client:
+        conversation, card = generate_card(client, "先出一道缺拍的题")
+        _, unplayed = generate_card(client, "出一道听写题", conversation, "2")
+        other, _ = generate_card(client, "出一道击拍题")
+        attempts = [{
+            "id": f"tap-{i}", "completedAt": f"2026-10-01T00:00:{i:02}Z", "bpm": 60,
+            "timingWindows": {"perfectMs": 40, "hitMs": 100}, "passed": False,
+            "targetCount": 2, "hitCount": 1, "missCount": 1, "wrongTapCount": 0,
+            "details": {"stopped": False, "timingEvents": [
+                {"kind": "hit", "targetIndex": 0, "eventIndex": 0, "grade": "early",
+                 "tapOffsetMs": -51, "errorMs": -51},
+                {"kind": "miss", "targetIndex": 1, "eventIndex": 2},
+            ]},
+        } for i in range(21)]
+        save_practice(client, card, attempts, attempts[-1]["completedAt"])
+
+    with TestClient(create_chat_app(), headers=headers) as client:
+        latest = ask_about_practice(client, conversation, "3")
+        assert latest["record"]["exerciseId"] == card["id"]
+        assert latest["total"] == 21 and latest["pages"] == 2
+        assert latest["attempts"] == attempts[1:]
+        earlier = ask_about_practice(client, conversation, "4", exercise_id=card["id"], page=2)
+        assert earlier["attempts"] == attempts[:1]
+        assert ask_about_practice(client, conversation, "5", exercise_id=unplayed["id"]) is None
+        assert ask_about_practice(client, other, "2", exercise_id=card["id"]) is None
+        assert ask_about_practice(client, other, "3") is None
+
+
+def test_practice_history_follows_latest_activity_and_ignores_copies(client):
+    conversation, a = generate_card(client, "出一道听写题")
+    _, b = generate_card(client, "出一道听写题", conversation, "2")
+    attempt = {
+        "id": "a", "startedAt": "2026-10-01T00:00:00Z", "completedAt": None, "viewedAnswer": False,
+        "answerMeasures": [[], []], "measures": [
+            {"questionPlayCount": 1, "verificationCount": 0, "verdict": "unchecked"} for _ in range(2)
+        ],
+    }
+    record_id = save_practice(client, a, [attempt], attempt["startedAt"])
+    save_practice(client, b, [{**attempt, "id": "b"}], "2026-10-01T00:01:00Z")
+    save_practice(client, a, [{**attempt, "id": "copy"}], "2026-10-01T00:05:00Z", source="custom")
+    different_score = {**a["exercise"], "measures": list(reversed(a["exercise"]["measures"]))}
+    save_practice(client, {**a, "exercise": different_score}, [{**attempt, "id": "other"}], "2026-10-01T00:06:00Z")
+    assert ask_about_practice(client, conversation, "3")["record"]["exerciseId"] == b["id"]
+    attempt["viewedAnswer"] = True
+    url = f"/api/local-data/records/{record_id}"
+    assert client.put(f"{url}/attempts/a", json={
+        "attempt": attempt, "title": a["name"], "updatedAt": "2026-10-01T00:02:00Z",
+    }).is_success
+    assert ask_about_practice(client, conversation, "4")["attempts"] == [attempt]
+    assert client.delete(url).is_success
+    assert ask_about_practice(client, conversation, "5", exercise_id=a["id"]) is None
+
+
+def test_practice_read_failure_is_distinct_from_no_history(client, monkeypatch):
+    def unavailable(*args, **kwargs):
+        raise SQLAlchemyError("private database error")
+
+    conversation, _ = generate_card(client, "出一道击拍题")
+    monkeypatch.setattr("assistant.latest_practice_history", unavailable)
+    response = client.post(CHAT_URL, json=submit("我刚才练得怎么样？", "2", conversation))
+    assert saved_id(response) == conversation
+    assert "练习记录读取失败" in response.text
+    error, = stream_events(response, "tool-output-error")
+    assert error["errorText"] == "[REDACTED]"
+    history = client.get(f"{CONVERSATIONS_URL}/{conversation}").json()
+    query, = [part for m in history["messages"] for part in m["parts"] if part["type"] == "tool-get_practice_history"]
+    assert query["state"] == "output-error" and query["errorText"] == "[REDACTED]"
+    assert "private database error" not in response.text
 
 
 def test_tool_schema_describes_score_to_model():

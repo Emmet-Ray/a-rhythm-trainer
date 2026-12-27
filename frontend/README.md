@@ -85,7 +85,7 @@ npm run preview
 | --- | --- |
 | 节奏助手、新建与切换对话、缓存、流式回复、刷新恢复与追问 | `chat.js`（使用下方的模拟模型） |
 | 停止生成、提交失败与手动重试、断线和保存确认 | `chat.js`、`chat-recovery.js`（使用下方的模拟模型） |
-| 助手出题、谱面预览、试听、悬浮练习、编辑保护、保存副本、听写与纠错 | `chat-exercises.js`（使用下方的模拟模型） |
+| 助手出题、谱面预览、试听、悬浮练习、编辑保护、保存副本、听写、成绩追问与纠错 | `chat-exercises.js`（使用下方的模拟模型） |
 | 对话重命名、删除确认、失败重试与缓存清理 | `conversation-actions.js`（使用下方的模拟模型） |
 | 题库与记录、保存失败与筛选稳定性 | `local-instance.js`、`record-filters.js`、`async-surfaces.js`、`custom-mode-switch.js` |
 | 练习入口和响应式布局 | `practice-entry-layout.js`、`responsive-feedback.js` |
