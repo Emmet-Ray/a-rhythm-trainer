@@ -143,7 +143,7 @@ BPM、连续小节范围按关卡在浏览会话内保留，目录分类也在�
 | `migrations/`、`tests/` | 已发布结构演进、临时数据库与业务回归 |
 
 数据库写锁覆盖档案查找与尝试写入，创建重试不能覆盖较新结果，删除后的更新返回缺失错误。HTTP 路由和助手查询工具各自在操作期间持有 Session，查询模块隐藏关联与聚合。
-`domain/practice_records.py` 定义分模式的练习记录写入模型，检查尝试与谱面的一致性。涉及前后状态的更新约束由 `db/practice_records.py` 在写事务中检查。
+`domain/practice_records.py` 定义击拍和听写的尝试、档案及查询结果模型，写入时检查尝试与谱面的一致性。`db/practice_records.py` 负责数据库行与领域模型之间的转换，在写事务中检查更新前后的状态约束。历史详情接口和助手查询工具共用 `db/practice_record_queries.py` 返回的 `PracticeHistoryPage`，助手负责限定可查询的会话题目。
 
 `domain/rhythm.py` 的 `RhythmExercise` 是出题工具、自定义练习和记录共用的完整谱面模型。听写作答草稿复用节奏元素和时值规则，允许空白和欠拍。
 

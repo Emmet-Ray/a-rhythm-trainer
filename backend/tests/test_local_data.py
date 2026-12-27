@@ -158,6 +158,60 @@ def test_history_lookup_and_progress(client):
     assert result[0]['attemptCount'] == 1 and 'attempts' not in result[0]
 
 
+def test_read_only_uses_fields_for_the_saved_mode(client):
+    item = tapping_record()
+    create(client, item)
+    hearing = record()
+    hearing["id"] = "dictation"
+    create(client, hearing)
+    # 旧写入允许另一种模式的列和任意 JSON 字段。读时忽略，不能悄悄修改原档案。
+    engine = client.app.state.resources.engine
+    with engine.begin() as db:
+        db.execute(text("UPDATE practice_attempts SET passed = 1 WHERE id = 'answer-1'"))
+        db.execute(text("""
+            UPDATE practice_attempts SET started_at = '2020-01-01T00:00:00Z', viewed_answer = 1,
+                details = json_set(details, '$.debug', 'private', '$.details.timingEvents[0].extra', 123)
+            WHERE id = 'tap'
+        """))
+    page = detail(client)
+    assert page["attempts"] == item["attempts"]
+    assert page["record"]["viewedAnswerCount"] == 0
+    target = {key: item[key] for key in ("source", "exerciseId", "mode", "exercise")}
+    lookup = client.post("/api/local-data/records/lookup", json=target).json()
+    assert lookup["attempts"] == item["attempts"]
+    assert lookup["record"] == page["record"]
+    result = client.get("/api/local-data/records", params={
+        "after": "2026-09-30T00:00:00Z", "before": "2026-10-02T00:00:00Z",
+    }).json()
+    assert result["overview"]["tappingCount"] == 1
+    assert result["overview"]["passedCount"] == 0
+    assert all(r["passedCount"] == 0 for r in result["records"])
+    with engine.connect() as db:
+        assert db.scalar(text("SELECT json_extract(details, '$.debug') FROM practice_attempts WHERE id = 'tap'")) == "private"
+
+
+def test_history_keeps_omitted_dots_and_unfinished_answers(client):
+    item = record()
+    item["attempts"][0]["answerMeasures"] = [[{"kind": "note", "noteValue": "quarter"}]]
+    create(client, item)
+    page = detail(client)
+    assert page["record"]["exercise"] == item["exercise"]
+    assert page["attempts"] == item["attempts"]
+    target = {key: item[key] for key in ("source", "exerciseId", "mode", "exercise")}
+    assert client.post("/api/local-data/records/progress", json={"targets": [target]}).json() == [page["record"]]
+
+
+def test_record_queries_publish_response_schemas(client):
+    paths = client.get("/openapi.json").json()["paths"]
+    def response_schema(path, method="get"):
+        return paths["/api/local-data/records" + path][method]["responses"]["200"]["content"]["application/json"]["schema"]
+
+    page = response_schema("/{record_id}")
+    assert page.get("$ref") and page in response_schema("/lookup", "post")["anyOf"]
+    assert response_schema("/progress", "post")["type"] == "array"
+    assert response_schema("") and response_schema("/summary")
+
+
 @pytest.mark.parametrize('change',[
     lambda r:r['attempts'][0].update(measures=[None]),
     lambda r:r['attempts'][0].update(answerMeasures=[[{'kind':'note','noteValue':'bad'}]]),

@@ -3,7 +3,7 @@
 from typing import Annotated, Literal
 from uuid import uuid4
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from pydantic_ai import Agent, RunContext, Tool, ToolFailed, ToolReturnPart
 from pydantic_ai.models import Model
 from pydantic_ai.settings import ModelSettings
@@ -12,6 +12,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from db.practice_record_queries import latest_practice_history
+from domain.practice_records import PracticeHistoryPage
 from domain.rhythm import RhythmExercise
 
 
@@ -41,7 +42,7 @@ def get_practice_history(
     ctx: RunContext[Engine],
     exercise_id: str | None = None,
     page: Annotated[int, Field(ge=1)] = 1,
-) -> dict | None:
+) -> PracticeHistoryPage | None:
     """查询本会话指定题目的已保存练习，省略 ID 时查最近练过的题。第 1 页为最近 20 次，页内从旧到新。"""
     # 会话库恢复的工具结果是字典。只认出题成功后分配的 ID，不接受模型自行指定查询范围。
     exercises = {}
@@ -64,7 +65,7 @@ def get_practice_history(
             return latest_practice_history(
                 session, source="ai", exercises=exercises, page=page
             )
-    except SQLAlchemyError:
+    except (SQLAlchemyError, ValidationError):
         raise ToolFailed("练习记录暂时无法读取。") from None
 
 

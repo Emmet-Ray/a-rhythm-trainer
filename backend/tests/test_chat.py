@@ -5,6 +5,7 @@ import pytest
 from fastapi.testclient import TestClient
 from pydantic_ai import Tool, ToolReturnPart
 from pydantic_ai.models.function import DeltaToolCall, FunctionModel
+from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
 from api.assistant import get_rhythm_agent
@@ -22,8 +23,8 @@ async def respond(messages, info):
             yield "练习记录读取失败。"
         elif not part.content:
             yield "没有查到练习记录。"
-        elif part.content["record"]["mode"] == "dictation":
-            yield "这次听写看过答案。" if part.content["attempts"][-1]["viewedAnswer"] else "这次听写没看答案。"
+        elif part.content.record.mode == "dictation":
+            yield "这次听写看过答案。" if part.content.attempts[-1].viewedAnswer else "这次听写没看答案。"
         else:
             yield "已读取击拍记录。"
         return
@@ -272,8 +273,8 @@ def ask_about_practice(client, conversation_id, message_id, **args):
     ]
     assert restored["type"] == "tool-get_practice_history" and restored["state"] == "output-available"
     assert restored["output"] == "[REDACTED]"
-    for text in (response.text, history.text):
-        assert "timingEvents" not in text and "answerMeasures" not in text
+    for payload in (response.text, history.text):
+        assert "timingEvents" not in payload and "answerMeasures" not in payload
     # UI 隐藏原始记录，检查 Harness 保存的本轮工具结果。
     entries = client.portal.call(client.app.state.resources.conversation_store.load_entries, conversation_id)
     part, = [
@@ -301,12 +302,16 @@ def test_practice_history_is_scoped_to_successful_cards_after_restart():
             ]},
         } for i in range(21)]
         save_practice(client, card, attempts, attempts[-1]["completedAt"])
+        with client.app.state.resources.engine.begin() as db:
+            db.execute(text("UPDATE practice_attempts SET details = json_set(details, '$.debug', 'private')"))
 
     with TestClient(create_chat_app(), headers=headers) as client:
         latest = ask_about_practice(client, conversation, "3")
         assert latest["record"]["exerciseId"] == card["id"]
         assert latest["total"] == 21 and latest["pages"] == 2
         assert latest["attempts"] == attempts[1:]
+        archive = client.get(f"/api/local-data/records/{latest['record']['id']}?page_size=20").json()
+        assert archive == latest
         earlier = ask_about_practice(client, conversation, "4", exercise_id=card["id"], page=2)
         assert earlier["attempts"] == attempts[:1]
         assert ask_about_practice(client, conversation, "5", exercise_id=unplayed["id"]) is None
@@ -337,6 +342,25 @@ def test_practice_history_follows_latest_activity_and_ignores_copies(client):
     assert ask_about_practice(client, conversation, "4")["attempts"] == [attempt]
     assert client.delete(url).is_success
     assert ask_about_practice(client, conversation, "5", exercise_id=a["id"]) is None
+
+
+def test_invalid_stored_attempt_is_not_sent_to_model_or_browser(client):
+    conversation, card = generate_card(client, "出一道听写题")
+    now = "2026-10-01T00:00:00Z"
+    attempt = {
+        "id": "broken", "startedAt": now, "completedAt": None, "viewedAnswer": False,
+        "measures": [{"questionPlayCount": 1, "verificationCount": 0, "verdict": "unchecked"}] * 2,
+    }
+    record_id = save_practice(client, card, [attempt], now)
+    with client.app.state.resources.engine.begin() as db:
+        db.execute(text("UPDATE practice_attempts SET details = json_set(details, '$.measures[0].verdict', 'private')"))
+    archive = client.get(f"/api/local-data/records/{record_id}")
+    assert archive.status_code == 500 and "private" not in archive.text
+    response = client.post(CHAT_URL, json=submit("我刚才练得怎么样？", "2", conversation))
+    assert "练习记录读取失败" in response.text
+    entries = client.portal.call(client.app.state.resources.conversation_store.load_entries, conversation)
+    result = [part for entry in entries for part in entry.message.parts if isinstance(part, ToolReturnPart)][-1]
+    assert result.outcome == "failed" and "private" not in str(result.content)
 
 
 def test_practice_read_failure_is_distinct_from_no_history(client, monkeypatch):

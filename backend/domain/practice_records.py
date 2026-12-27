@@ -1,4 +1,4 @@
-"""练习记录的写入契约。每次尝试保存本轮事实，谱面由所属档案提供。"""
+"""练习档案、尝试和查询结果。每次尝试保存本轮事实，谱面由所属档案提供。"""
 
 from collections import Counter
 from collections.abc import Sequence
@@ -181,14 +181,21 @@ def check_attempts(exercise: RhythmExercise, attempts: Sequence[PracticeAttempt]
                 raise ValueError("每个击拍目标必须对应谱面上唯一的命中或漏拍")
 
 
-class RecordBase[T: PracticeAttempt](PracticeModel):
-    id: NonBlank
+class PracticeTarget(PracticeModel):
     source: Literal["preset", "random", "custom", "ai"]
     exerciseId: NonBlank
-    title: NonBlank
+    mode: Literal["tapping", "dictation"]
     exercise: RhythmExercise
+
+
+class RecordMetadata(PracticeTarget):
+    id: NonBlank
+    title: NonBlank
     startedAt: Timestamp
     updatedAt: Timestamp
+
+
+class RecordBase[T: PracticeAttempt](RecordMetadata):
     attempts: list[T] = Field(min_length=1)
 
     @model_validator(mode="after")
@@ -208,3 +215,57 @@ class DictationRecord(RecordBase[DictationAttempt]):
 
 
 PracticeRecord = Annotated[TappingRecord | DictationRecord, Field(discriminator="mode")]
+
+
+class RecordSummary(RecordMetadata):
+    attemptCount: Count
+    passedCount: Count
+    completedCount: Count
+    independentCount: Count
+    viewedAnswerCount: Count
+
+
+class RecordTotals(PracticeModel):
+    recordCount: Count
+    attemptCount: Count
+
+
+class Page(PracticeModel):
+    page: int = Field(ge=1)
+    pages: int = Field(ge=1)
+    total: Count
+    pageSize: int = Field(ge=1)
+
+
+class PracticeHistoryPage(Page):
+    """同一档案的一页尝试，摘要覆盖该档案的全部历史。"""
+
+    record: RecordSummary
+    attempts: list[TappingAttempt] | list[DictationAttempt]
+
+
+class PracticeOverview(PracticeModel):
+    count: Count
+    days: Count
+    tappingCount: Count
+    passedCount: Count
+    passRate: int | None
+    dictationCount: Count
+    completedCount: Count
+    independentCount: Count
+
+
+class ActivityPoint(PracticeModel):
+    date: str
+    count: Count
+
+
+class PracticeActivity(PracticeModel):
+    unit: Literal["day", "month"]
+    points: list[ActivityPoint]
+
+
+class RecordListPage(Page):
+    records: list[RecordSummary]
+    activity: PracticeActivity
+    overview: PracticeOverview
