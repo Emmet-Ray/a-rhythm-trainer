@@ -5,8 +5,7 @@ async page => {
   const origin = new URL(page.url()).origin;
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
-  await page.route('**/api/assistant/status', r => r.fulfill({ json: { status: 'ready', message: '' } }));
-  await page.route('**/api/model-connections**', r => r.fulfill({ json: { provider: 'deepseek', deepseek: { configured: true, model: 'test', models: [{ id: 'test', name: 'Test', supports_images: true }] }, chatgpt: { configured: false, models: [] } } }));
+  await page.route('**/api/model-connections**', r => r.fulfill({ json: { deepseek: { name: 'DeepSeek', auth: 'api_key', configured: true, models: [{ id: 'test', name: 'Test', supports_images: true }] }, chatgpt: { name: 'ChatGPT', auth: 'oauth', configured: false, models: [] } } }));
   await page.route('**/api/assistant/sessions**', r => r.fulfill({ json: { sessions: [], total: 0 } }));
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(origin);
@@ -47,7 +46,8 @@ async page => {
     await page.keyboard.press('Escape');
     await image.waitFor({ state: 'hidden', timeout: 2000 });
   }
-  await page.getByRole('link', { name: '随机练习', exact: true }).click();
+  await page.getByRole('link', { name: '练习', exact: true }).click();
+  await page.locator('.practice-hub a[href="/random"]').click();
   await page.getByRole('button', { name: '生成设置', exact: true }).click();
   const drawer = page.locator('.random-settings-drawer');
   await settle(drawer);

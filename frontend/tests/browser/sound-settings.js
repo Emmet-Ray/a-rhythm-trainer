@@ -4,7 +4,7 @@ async page => {
   await page.unrouteAll({ behavior: 'ignoreErrors' });
   await page.route(url => url.pathname.startsWith('/api/'), route => route.fulfill({
     json: route.request().url().includes('model-connections')
-      ? { provider: 'deepseek', deepseek: { configured: false, models: [] }, chatgpt: { configured: false, models: [] } }
+      ? { deepseek: { name: 'DeepSeek', auth: 'api_key', configured: false, models: [] }, chatgpt: { name: 'ChatGPT', auth: 'oauth', configured: false, models: [] } }
       : { status: 'unavailable' },
   }));
   await page.addInitScript(() => {

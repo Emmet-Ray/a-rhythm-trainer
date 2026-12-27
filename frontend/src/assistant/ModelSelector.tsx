@@ -2,7 +2,7 @@ import { useRef, useState } from "react";
 import * as Popover from "@radix-ui/react-popover";
 import { Command } from "cmdk";
 import { Check, ChevronDown, X } from "lucide-react";
-import { providers, providerNames, type ModelSelection, type Provider } from "../api/modelConnections";
+import type { ModelSelection } from "../api/modelConnections";
 import type { useModelCatalog } from "./useModelCatalog";
 
 type Props = {
@@ -12,9 +12,10 @@ type Props = {
   onSelect: (selection: ModelSelection) => Promise<boolean>;
 };
 
-/** 会话选择由服务端保存；目录读取与刷新独立，失败时仍可使用已有目录 */
+/** 只展示当前目录。刷新入口在设置页各服务的管理弹窗中。 */
 export function ModelSelector({ catalog, disabled, requiresImages = false, onSelect }: Props) {
-  const { data, error, refreshing, reload, selected, model, available } = catalog;
+  const { data, selected, model, available } = catalog;
+  const configured = Object.entries(data ?? {}).filter(([, service]) => service.configured);
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState("");
   const [keyboardNavigation, setKeyboardNavigation] = useState(false);
@@ -22,12 +23,12 @@ export function ModelSelector({ catalog, disabled, requiresImages = false, onSel
   const trigger = useRef<HTMLButtonElement>(null);
   const [portalContainer, setPortalContainer] = useState<HTMLElement>();
   function close() { setOpen(false); setSearch(""); setKeyboardNavigation(false); }
-  async function choose(provider: Provider, model: string) {
+  async function choose(provider: string, model: string) {
     if (disabled) return;
     if (await onSelect({ provider, model })) close();
   }
   return <div className="assistant-model-control">
-    <Popover.Root open={open} onOpenChange={value => { setOpen(value); setSearch(""); setKeyboardNavigation(false); if (value) { setPortalContainer(trigger.current?.closest("dialog") ?? undefined); reload(); } }}>
+    <Popover.Root open={open} onOpenChange={value => { setOpen(value); setSearch(""); setKeyboardNavigation(false); if (value) { setPortalContainer(trigger.current?.closest("dialog") ?? undefined); } }}>
     <Popover.Trigger asChild>
     <button ref={trigger} type="button" className="assistant-model-trigger" aria-haspopup="dialog" aria-expanded={open} disabled={disabled}
       title={selected && !available ? "请重新连接服务或选择其他模型" : "选择模型"}>
@@ -35,7 +36,6 @@ export function ModelSelector({ catalog, disabled, requiresImages = false, onSel
       <ChevronDown size={14} aria-hidden="true" />
     </button>
     </Popover.Trigger>
-    {!open && error && <button type="button" className="assistant-model-retry" onClick={reload}>列表读取失败，重试</button>}
     <Popover.Portal container={portalContainer}>
     <Popover.Content className="design-system assistant-model-dialog" aria-label="选择模型" side="top" align="end" sideOffset={12} collisionPadding={12}
       data-keyboard-navigation={keyboardNavigation}
@@ -48,17 +48,16 @@ export function ModelSelector({ catalog, disabled, requiresImages = false, onSel
         <Command label="模型" loop>
           <Command.Input ref={searchInput} placeholder="搜索模型" value={search} onValueChange={value => { setSearch(value); setKeyboardNavigation(false); }} />
           <Command.List aria-label="可用模型">
-            <Command.Empty>{refreshing ? "正在获取模型列表…" : "没有匹配的模型"}</Command.Empty>
-            {providers.map(name => data?.[name].configured && <Command.Group key={name} heading={providerNames[name]}>
-              {data[name].models.map(item => <Command.Item key={item.id} value={`${name}/${item.id}`} keywords={[item.name, providerNames[name]]}
-                disabled={disabled || data[name].needs_authorization || (requiresImages && item.supports_images === false)} onSelect={() => { void choose(name, item.id); }}>
-                <span>{item.name}{requiresImages && item.supports_images === false && <small className="assistant-model-unavailable">不支持图片</small>}</span>{selected?.provider === name && selected.model === item.id && <Check size={16} aria-label="当前模型" />}
+            <Command.Empty>没有匹配的模型</Command.Empty>
+            {configured.map(([id, service]) => <Command.Group key={id} heading={service.name}>
+              {service.models.map(item => <Command.Item key={item.id} value={`${id}/${item.id}`} keywords={[item.name, service.name]}
+                disabled={disabled || service.needs_authorization || (requiresImages && item.supports_images === false)} onSelect={() => { void choose(id, item.id); }}>
+                <span>{item.name}{requiresImages && item.supports_images === false && <small className="assistant-model-unavailable">不支持图片</small>}</span>{selected?.provider === id && selected.model === item.id && <Check size={16} aria-label="当前模型" />}
               </Command.Item>)}
             </Command.Group>)}
           </Command.List>
         </Command>
-        {error && <div className="assistant-error" role="alert">{error} <button type="button" className="assistant-model-retry" disabled={refreshing} onClick={reload}>重试</button></div>}
-        {data && !providers.some(name => data[name].configured) && <p>请先在设置 → 模型服务中配置连接</p>}
+        {!configured.some(([, service]) => service.models.length && !service.needs_authorization) && <p>请在设置 → 模型服务中更新连接或刷新模型列表</p>}
       </div>
     </Popover.Content>
     </Popover.Portal>

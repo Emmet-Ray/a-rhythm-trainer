@@ -1,12 +1,12 @@
 """准备助手请求的指令与页面上下文：行为规则、数据说明、快照校验和历史投影。"""
 
 import json
-from collections.abc import Sequence
-from copy import deepcopy
+from dataclasses import replace
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, model_validator
-
-from pydantic_ai.messages import ModelMessage, ModelRequest, UserPromptPart
+from pydantic_ai import ModelRequestContext, RunContext
+from pydantic_ai.capabilities import AbstractCapability
+from pydantic_ai.messages import ModelRequest, UserPromptPart
 
 
 class PageContext(BaseModel):
@@ -20,7 +20,9 @@ class PageContext(BaseModel):
     @model_validator(mode="after")
     def check_size(self) -> "PageContext":
         try:
-            encoded = json.dumps(self.model_dump(), ensure_ascii=False, allow_nan=False).encode("utf-8")
+            encoded = json.dumps(
+                self.model_dump(), ensure_ascii=False, allow_nan=False
+            ).encode("utf-8")
         except (ValueError, UnicodeError) as error:
             raise ValueError("页面快照必须是有效 JSON 数据。") from error
         if len(encoded) > 64 * 1024:
@@ -64,20 +66,32 @@ state.practice_focus 是本会话最近产生结果的题目。没有明确指�
 听写playbackSettings累计实际播放题目时不同bpm和metronomeEnabled的次数；一次作答可使用多个速度，不能用最后速度代表全程。answerMeasures是用户答案，不是标准答案。完成前的验证、修改、播放和查看答案都更新同一次尝试。不能把每次更新当作新一轮。页面state.recordDetail表示当前打开的题目历史详情，period=all不受记录列表时间筛选限制，summary.session仅是详情当前页的轮次，并非本次训练；其history=unavailable不表示用户没有其他记录。目录列表只提供有限题目摘要，totalCount=null表示总量未知，不能根据摘要推断未公开听写谱面。random_practice的generationSettings是下一次生成条件，不代表已应用到当前题目。页面信息只供解释，不提供修改设置、删除记录或自动跳转能力。活动摘要不提供当前页面的bpm、audioBusy、selectedMeasure或currentAnswer；速度和答案以每次尝试中的实际记录为准，不能把缺失当作默认速度或空白作答。"""
 
 
-def build_agent_messages(history: Sequence[ModelMessage]) -> list[ModelMessage]:
-    """在 SDK 历史副本中为用户输入附加页面快照；不污染正式消息或 UI。"""
-    messages = deepcopy(list(history))
-    requests = [message for message in messages if isinstance(message, ModelRequest)
-                and any(isinstance(part, UserPromptPart) for part in message.parts)]
-    for index, message in enumerate(requests):
-        metadata = message.metadata or {}
-        page_data = json.dumps({"page_context": {
-            "scope": "current" if index == len(requests) - 1 else "historical",
-            "input_index": index + 1,
-            "snapshot": metadata.get("page_context"),
-        }}, ensure_ascii=False, allow_nan=False)
-        message.parts.insert(0, UserPromptPart(page_data))
-    return messages
+class PageContextPolicy(AbstractCapability):
+    """仅在本轮请求副本中展开页面快照，正式历史始终保留原始输入。"""
+
+    async def before_model_request(
+        self, ctx: RunContext, request_context: ModelRequestContext
+    ) -> ModelRequestContext:
+        messages = request_context.messages
+        inputs = [
+            (i, m)
+            for i, m in enumerate(messages)
+            if isinstance(m, ModelRequest)
+            and any(isinstance(p, UserPromptPart) for p in m.parts)
+        ]
+        for number, (index, message) in enumerate(inputs, 1):
+            snapshot = {
+                "scope": "current" if number == len(inputs) else "historical",
+                "input_index": number,
+                "snapshot": (message.metadata or {}).get("page_context"),
+            }
+            context = UserPromptPart(
+                json.dumps(
+                    {"page_context": snapshot}, ensure_ascii=False, allow_nan=False
+                )
+            )
+            messages[index] = replace(message, parts=[context, *message.parts])
+        return request_context
 
 
 def assistant_instructions() -> str:

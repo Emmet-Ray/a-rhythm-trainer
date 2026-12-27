@@ -30,14 +30,7 @@ services:
         - action: rebuild
           path: ./frontend/Dockerfile
     depends_on:
-      backend:
-        condition: service_healthy
-    healthcheck:
-      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:5173/').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
-      interval: 5s
-      timeout: 5s
-      retries: 12
-      start_period: 120s
+      - backend
 
   backend:
     build:
@@ -65,12 +58,6 @@ services:
           path: ./backend/uv.lock
         - action: rebuild
           path: ./backend/Dockerfile
-    healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=3)"]
-      interval: 5s
-      timeout: 5s
-      retries: 12
-      start_period: 15s
 
 volumes:
   backend-data:

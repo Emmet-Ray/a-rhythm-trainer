@@ -2,8 +2,8 @@ import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, useS
 import type { FileUIPart } from "ai";
 import * as Popover from "@radix-ui/react-popover";
 import { Command } from "cmdk";
-import { Plus, ImagePlus, Hand, Ear, X, ArrowUp, Square } from "lucide-react";
-import { useModelCatalog } from "./useModelCatalog";
+import { Plus, ImagePlus, Hand, Ear, X, ArrowUp, Square, RefreshCw } from "lucide-react";
+import type { useModelCatalog } from "./useModelCatalog";
 import { ModelSelector } from "./ModelSelector";
 import type { ModelSelection } from "../api/modelConnections";
 import type { AssistantConversation } from "./conversation";
@@ -14,7 +14,7 @@ export type ComposerHandle = { clear: () => void; focus: () => void; hasDraft: (
 type Props = {
   ref: Ref<ComposerHandle>;
   conversation: AssistantConversation;
-  ready: boolean;
+  catalog: ReturnType<typeof useModelCatalog>;
   visible: boolean;
   welcome: boolean;
   streaming: boolean;
@@ -26,7 +26,7 @@ type Props = {
 };
 
 /** 输入草稿、附件读取与失败恢复归输入框所有；父级只接收一次发送的完整内容。 */
-export function Composer({ ref, conversation, ready, visible, welcome, streaming, historyHasImages, onPreview: setExpandedImage, onSend, children }: Props) {
+export function Composer({ ref, conversation, catalog, visible, welcome, streaming, historyHasImages, onPreview: setExpandedImage, onSend, children }: Props) {
   const state = useSyncExternalStore(conversation.subscribe, conversation.getSnapshot, conversation.getSnapshot);
   const initializing = !state.initialized;
   const [draft, setDraft] = useState("");
@@ -39,16 +39,17 @@ export function Composer({ ref, conversation, ready, visible, welcome, streaming
   const inputBox = useRef<HTMLDivElement>(null);
   const generation = useRef(0);
   const sending = useRef(false);
-  const catalog = useModelCatalog(state.session ? state.session.model_selection ?? null : undefined);
+  const unconfirmed = useRef<{ id: string; draft: Draft } | null>(null);
+  const { ready } = catalog;
   const { available: modelAvailable, supportsImages: modelSupportsImages, selected: modelChoice } = catalog;
   const requiresImages = images.length > 0 || historyHasImages;
   const limitError = images.length > MAX_IMAGES ? "恢复的草稿超过 3 张图片，请移除部分图片后发送" : draft.length > 4000 ? "恢复的草稿超过 4000 字，请缩短后发送" : "";
-  const blocked = readingImages || !!limitError || (requiresImages && !modelSupportsImages) || state.selectingModel ||
-    !ready || !modelAvailable || initializing || state.busy || state.restoring || state.needsSync || state.expired;
+  const blocked = readingImages || !!limitError || (requiresImages && !modelSupportsImages) ||
+    !ready || !modelAvailable || initializing || state.busy || state.needsSync || state.expired;
   useImperativeHandle(ref, () => ({
-    clear() { generation.current++; setDraft(""); setImages([]); setImageError(""); },
+    clear() { generation.current++; unconfirmed.current = null; setDraft(""); setImages([]); setImageError(""); },
     focus() { input.current?.focus({ preventScroll: true }); },
-    hasDraft() { return !!(draft || images.length || readingImages); },
+    hasDraft() { return !!(draft || images.length || readingImages || unconfirmed.current); },
   }));
   useEffect(() => () => { generation.current++; }, []);
   useLayoutEffect(() => {
@@ -90,6 +91,18 @@ export function Composer({ ref, conversation, ready, visible, welcome, streaming
       if (version === generation.current) setImageError(error instanceof Error ? error.message : "图片读取失败");
     } finally { imageReading.current = false; setReadingImages(false); }
   }
+  function restoreDraft(original: Draft) {
+    // 发送期间可能已经写好下一条，超限时交给用户删减。
+    setDraft(current => [original.text, current].filter(Boolean).join("\n\n"));
+    setImages(current => [...original.images, ...current]);
+  }
+  async function sync() {
+    const pending = unconfirmed.current;
+    await conversation.sync();
+    if (!pending || pending !== unconfirmed.current || conversation.getSnapshot().needsSync) return;
+    unconfirmed.current = null;
+    if (!conversation.chat.messages.some(m => m.role === "user" && m.id === pending.id)) restoreDraft(pending.draft);
+  }
   async function send() {
     if (blocked || sending.current || imageReading.current || !modelChoice || (!draft.trim() && !images.length)) return;
     const version = generation.current, original = { text: draft, images };
@@ -97,15 +110,19 @@ export function Composer({ ref, conversation, ready, visible, welcome, streaming
     setDraft(""); setImages([]); setImageError("");
     try {
       const result = await onSend({ text: draft.trim(), images }, modelChoice);
-      if (version === generation.current && result === "rejected") {
-        // 失败前新编辑的内容与原草稿全部保留；超限时交给用户删减，不静默丢弃。
-        setDraft(current => [original.text, current].filter(Boolean).join("\n\n"));
-        setImages(current => [...original.images, ...current]);
+      if (version !== generation.current) return;
+      if (result === "rejected") restoreDraft(original);
+      if (result === "unknown" && conversation.getSnapshot().needsSync) {
+        const input = conversation.chat.messages.findLast(m => m.role === "user");
+        if (input) unconfirmed.current = { id: input.id, draft: original };
       }
     } finally { sending.current = false; }
   }
   return <form hidden={!visible} className="assistant-composer" onSubmit={event => { event.preventDefault(); void send(); }}>
     {children}
+    {state.needsSync && !state.expired && <button type="button" disabled={state.busy} onClick={() => void sync()}>
+      <RefreshCw size={16} />同步状态
+    </button>}
     {limitError && <p className="assistant-error" role="alert">{limitError}</p>}
     {imageError && <p className="assistant-error" role="alert">{imageError}</p>}
     {requiresImages && modelAvailable && !modelSupportsImages && !initializing && <p className="assistant-error" role="status">请选择支持图片的模型</p>}
@@ -151,7 +168,7 @@ export function Composer({ ref, conversation, ready, visible, welcome, streaming
           onAddImages={() => imageInput.current?.click()}
           imagesDisabled={readingImages || images.length >= MAX_IMAGES} />
         <ModelSelector requiresImages={requiresImages} catalog={catalog}
-          disabled={initializing || state.selectingModel || state.restoring || (state.busy && !state.session) || state.needsSync || state.expired}
+          disabled={initializing || state.busy || state.needsSync || state.expired}
           onSelect={selection => conversation.selectModel(selection)} />
         <div className="assistant-input-actions">
           {streaming ? (

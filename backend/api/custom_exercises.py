@@ -8,14 +8,14 @@ from pydantic import BaseModel, ConfigDict
 from sqlalchemy.orm import Session
 
 from api.dependencies import DatabaseEngine
-from api.http_policy import LocalApiRoute
+from api.http_policy import OriginCheckedRoute
 from db.custom_exercises import (
     CustomExercise, create_custom_exercise, get_custom_exercise, list_custom_exercises,
     update_custom_exercise, delete_custom_exercise,
 )
 
 
-router = APIRouter(prefix="/api/custom-exercises", tags=["custom-exercises"], route_class=LocalApiRoute)
+router = APIRouter(prefix="/api/custom-exercises", tags=["custom-exercises"], route_class=OriginCheckedRoute)
 Mode = Literal["tapping", "dictation"]
 
 

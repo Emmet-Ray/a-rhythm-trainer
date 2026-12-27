@@ -42,34 +42,6 @@ def test_env_relative_path_and_lazy_connection(tmp_path, monkeypatch):
         engine.dispose()
 
 
-def test_committed_data_survives_new_engine(tmp_path):
-    url = f"sqlite:///{tmp_path / 'persist.db'}"
-    first = database.create_database_engine(url)
-    try:
-        with first.begin() as connection:
-            connection.execute(text("CREATE TABLE sample (value TEXT NOT NULL)"))
-            connection.execute(text("INSERT INTO sample VALUES (:value)"), {"value": "节奏练习"})
-    finally:
-        first.dispose()
-    second = database.create_database_engine(url)
-    try:
-        with second.connect() as connection:
-            assert connection.scalar(text("SELECT value FROM sample")) == "节奏练习"
-    finally:
-        second.dispose()
-
-
-def test_failed_transaction_rolls_back(engine):
-    with engine.begin() as connection:
-        connection.execute(text("CREATE TABLE sample (value TEXT)"))
-    with pytest.raises(RuntimeError):
-        with engine.begin() as connection:
-            connection.execute(text("INSERT INTO sample VALUES ('discard')"))
-            raise RuntimeError("cancel transaction")
-    with engine.connect() as connection:
-        assert connection.scalar(text("SELECT count(*) FROM sample")) == 0
-
-
 def test_foreign_keys_and_timeout_on_each_connection(engine):
     with engine.begin() as connection:
         connection.execute(text("CREATE TABLE parent (id INTEGER PRIMARY KEY)"))

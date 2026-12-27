@@ -1,32 +1,33 @@
 // playwright-cli run-code --filename; all assistant requests are mocked
 async page => {
+  await page.evaluate(() => localStorage.setItem('rhythm:assistant-model:v1', JSON.stringify({ provider: 'deepseek', model: 'deepseek-flash' })));
   await page.unrouteAll({ behavior: 'ignoreErrors' });
   await page.setViewportSize({ width: 1280, height: 900 });
   const origin = new URL(page.url()).origin;
   const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aGZkAAAAASUVORK5CYII=', 'base64');
   const image = { name: 'score.png', mimeType: 'image/png', buffer: png };
   const choice = { provider: 'deepseek', model: 'deepseek-flash' };
-  let session = { id: 'image-test', messages: [], is_running: false, last_run_status: null, model_selection: choice };
+  let session = { id: 'image-test', messages: [], head_id: null, model_selection: choice };
   let reject = true, requests = 0;
   let releaseFailure;
   const failureGate = new Promise(resolve => { releaseFailure = resolve; });
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
-  await page.route('**/api/assistant/status', route => route.fulfill({ json: { status: 'ready', message: '' } }));
-  await page.route('**/api/model-connections**', route => route.fulfill({ json: { provider: 'deepseek',
-    deepseek: { configured: true, model: 'deepseek-flash', models: [
+  await page.route('**/api/model-connections**', route => route.fulfill({ json: { deepseek: { name: 'DeepSeek', auth: 'api_key', configured: true, models: [
       { id: 'deepseek-flash', name: 'DeepSeek Flash', supports_images: true },
-      { id: 'deepseek-v4-pro', name: 'DeepSeek Pro', supports_images: false }], catalog_updated_at: Date.now() / 1000 },
-    chatgpt: { configured: false, model: '', models: [] } } }));
+      { id: 'deepseek-v4-pro', name: 'DeepSeek Pro', supports_images: false }] },
+    chatgpt: { name: 'ChatGPT', auth: 'oauth', configured: false, models: [] } } }));
   await page.route('**/api/assistant/sessions**', async route => {
     const req = route.request(), path = new URL(req.url()).pathname;
     if (path.endsWith('/sessions')) return route.fulfill({ json: req.method() === 'GET' ? { sessions: [], total: 0 } : session });
     if (path.endsWith('/messages')) {
       requests++;
       const body = req.postDataJSON();
-      if (body.text || body.images.length !== 1 || body.images[0].media_type !== 'image/png') throw new Error('image-only request lost attachment');
+      session.id = body.id;
+      const parts = body.messages[0].parts;
+      if (parts.length !== 1 || parts[0].type !== 'file' || parts[0].mediaType !== 'image/png' || !parts[0].url.startsWith('data:image/png;base64,')) throw new Error('image-only request lost attachment');
       if (reject) { await failureGate; return route.fulfill({ status: 503, json: { detail: 'test failure' } }); }
-      session = { ...session, last_run_status: 'completed', messages: [{ id: body.message_id, role: 'user', metadata: { created_at: '2026-10-07T12:00:00Z' }, parts: [{ type: 'file', mediaType: 'image/png', url: 'data:image/png;base64,' + body.images[0].data }] }] };
+      session = { ...session, head_id: 'head', messages: body.messages };
       return route.fulfill({ contentType: 'text/event-stream', headers: { 'x-vercel-ai-ui-message-stream': 'v1' }, body: 'data: {"type":"start","messageId":"a1"}\n\ndata: {"type":"finish"}\n\ndata: [DONE]\n\n' });
     }
     return route.fulfill({ json: session });
@@ -84,6 +85,7 @@ async page => {
   reject = false;
   await page.getByRole('button', { name: '发送', exact: true }).click();
   await page.getByRole('button', { name: '查看图片', exact: true }).waitFor();
+  await page.getByRole('button', { name: '发送', exact: true }).waitFor();
   await page.reload();
   await page.getByRole('button', { name: '查看图片', exact: true }).click();
   await page.getByRole('button', { name: '关闭图片预览' }).click();
@@ -137,11 +139,16 @@ async page => {
   await input.fill('服务恢复后继续发送');
   await file.setInputFiles(image);
   await page.getByRole('button', { name: '预览图片 1', exact: true }).waitFor();
-  await page.route('**/api/assistant/status', route => route.fulfill({ json: { status: 'unconfigured', message: 'test unavailable' } }));
-  await page.evaluate(() => window.dispatchEvent(new Event('model-connections-changed')));
+  const configure = configured => page.evaluate(async configured => {
+    const { connectionsOptions } = await import('/src/api/modelConnections.ts');
+    const { queryClient } = await import('/src/query/queryClient.ts');
+    const config = structuredClone(queryClient.getQueryData(connectionsOptions.queryKey));
+    config.deepseek.configured = configured;
+    queryClient.setQueryData(connectionsOptions.queryKey, config);
+  }, configured);
+  await configure(false);
   await input.waitFor({ state: 'hidden' });
-  await page.route('**/api/assistant/status', route => route.fulfill({ json: { status: 'ready', message: '' } }));
-  await page.evaluate(() => window.dispatchEvent(new Event('model-connections-changed')));
+  await configure(true);
   await input.waitFor({ state: 'visible' });
   if (await input.inputValue() !== '服务恢复后继续发送') throw new Error('service availability discarded text draft');
   await page.getByRole('button', { name: '预览图片 1', exact: true }).waitFor();

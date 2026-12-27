@@ -4,10 +4,9 @@ async page => {
   const origin = new URL(page.url()).origin;
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
-  await page.route('**/api/assistant/status', route => route.fulfill({ json: { status: 'ready', message: '' } }));
   await page.route('**/api/model-connections**', route => route.fulfill({ json: {
-    provider: 'deepseek', deepseek: { configured: true, model: 'test', models: [{ id: 'test', name: 'Test', supports_images: true }] },
-    chatgpt: { configured: false, models: [] }
+    deepseek: { name: 'DeepSeek', auth: 'api_key', configured: true, models: [{ id: 'test', name: 'Test', supports_images: true }] },
+    chatgpt: { name: 'ChatGPT', auth: 'oauth', configured: false, models: [] }
   } }));
   await page.route('**/api/assistant/sessions**', route => route.fulfill({ json: { sessions: [], total: 0 } }));
   await page.setViewportSize({ width: 1440, height: 900 });

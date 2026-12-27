@@ -1,35 +1,19 @@
-// 使用模拟助手题目检查原生 dialog、Radix 弹层及移动导航的焦点返回。
+// 使用 tests.assistant_browser 隔离后端和模拟模型。
 async page => {
+  const instance = await page.request.get(new URL('/api/test/assistant', page.url()).href);
+  if (!instance.ok() || !(await instance.json()).isolated) throw Error('需要 tests.assistant_browser 模拟后端');
+  await page.evaluate(() => localStorage.setItem('rhythm:assistant-model:v1', JSON.stringify({ provider: 'deepseek', model: 'test' })));
   await page.setViewportSize({ width: 1600, height: 1000 });
   const check = (value, message) => { if (!value) throw new Error(message); };
   const exercise = { timeSignature: { beats: 4, beatType: 4 }, measures: [
     { elements: [{ kind: 'note', noteValue: 'whole' }] },
     { elements: [{ kind: 'note', noteValue: 'half' }, { kind: 'rest', noteValue: 'half' }] },
   ] };
-  const proposal = { id: 'editable-ai', title: '焦点回归练习', mode: 'tapping', description: '', exercise };
-  let messages = [];
+  const proposal = { title: '焦点回归练习', mode: 'tapping', description: '测试', exercise };
   const errors = []; page.on('pageerror', error => errors.push(error.message));
-  await page.route('**/api/assistant/**', async route => {
-    const url = route.request().url();
-    if (url.endsWith('/status')) return route.fulfill({ json: { status: 'ready', message: '' } });
-    if (url.includes('/cards/')) {
-      const state = route.request().postDataJSON();
-      return route.fulfill({ json: state });
-    }
-    if (url.includes('?offset=')) return route.fulfill({ json: { sessions: [], total: 0 } });
-    if (url.endsWith('/messages')) {
-      const body = route.request().postDataJSON();
-      messages = [{ id: body.message_id, role: 'user', parts: [{ type: 'text', text: body.text }] },
-        { id: 'a1', role: 'assistant', parts: [{ type: 'tool-propose_rhythm_exercise', toolCallId: 'c1', state: 'output-available', input: {}, output: { generated_exercise: proposal } }] }];
-      const events = [{ type: 'start', messageId: 'a1' }, { type: 'start-step' },
-        { type: 'tool-input-available', toolCallId: 'c1', toolName: 'propose_rhythm_exercise', input: {} },
-        { type: 'tool-output-available', toolCallId: 'c1', output: { generated_exercise: proposal } }, { type: 'finish-step' }, { type: 'finish' }];
-      return route.fulfill({ contentType: 'text/event-stream', body: events.map(e => `data: ${JSON.stringify(e)}\n\n`).join('') + 'data: [DONE]\n\n' });
-    }
-    return route.fulfill({ json: { id: 'edit-session', messages, is_running: false, last_run_status: messages.length ? 'completed' : null, model_selection: { provider: 'deepseek', model: 'test' } } });
+  await page.route('**/api/assistant/sessions/*/messages', route => {
+    return route.continue({ headers: { ...route.request().headers(), 'x-test-exercise': encodeURIComponent(JSON.stringify(proposal)) } });
   });
-  await page.route('**/api/model-connections**', route => route.fulfill({ json: { provider: 'deepseek', deepseek: { configured: true, model: 'test', models: [{ id: 'test', name: 'Test', supports_images: true }] }, chatgpt: { configured: false, models: [] } } }));
-
   const base = new URL(page.url()).origin;
   await page.goto(base);
   const composer=page.getByRole('textbox', { name: '向助手提问' });

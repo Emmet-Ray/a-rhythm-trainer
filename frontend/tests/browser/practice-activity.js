@@ -1,43 +1,24 @@
-// 用 playwright-cli run-code --filename 执行。使用模拟助手，不调用付费模型。
+// 使用 tests.assistant_browser 隔离后端和模拟模型。
 async (page) => {
+  const instance = await page.request.get(new URL('/api/test/assistant', page.url()).href);
+  if (!instance.ok() || !(await instance.json()).isolated) throw Error('需要 tests.assistant_browser 模拟后端');
+  await page.evaluate(() => localStorage.setItem('rhythm:assistant-model:v1', JSON.stringify({ provider: 'deepseek', model: 'test' })));
   const check = (value, message) => { if (!value) throw new Error(message); };
   const origin = new URL(page.url()).origin;
   await page.unrouteAll({ behavior: 'ignoreErrors' });
   await page.evaluate(() => localStorage.removeItem('rhythm:assistant:v1:instance'));
-  await page.route('**/api/model-connections**', route => route.fulfill({ json: {
-    provider: 'deepseek', deepseek: { configured: true, model: 'test-model', models: [{ id: 'test-model', name: '测试模型', supports_images: true }] },
-    chatgpt: { configured: false, model: '', models: [] },
-  } }));
   const errors = []; page.on('pageerror', error => errors.push(error.message));
-  const runId = Date.now();
-  let messages = [], rejectNext = false;
+  let rejectNext = false;
   const submissions = [];
-  const session = () => ({ id: 'activity-session', messages, is_running: false, model_selection: { provider: 'deepseek', model: 'test-model' }, last_run_status: messages.length ? 'completed' : null });
-  await page.route('**/api/assistant/status', route => route.fulfill({ json: { status: 'ready', message: '' } }));
-  await page.route('**/api/assistant/sessions', route => route.fulfill({ json: session() }));
-  await page.route('**/api/assistant/sessions/*', route => route.fulfill({ json: session() }));
-  await page.route('**/api/assistant/sessions/*/cards/*', route => route.fulfill({ json: route.request().postDataJSON() }));
-  await page.route('**/api/assistant/sessions/*/messages', async route => {
+  await page.route('**/api/assistant/sessions/*/messages', route => {
     const body = route.request().postDataJSON(); submissions.push(body);
     if (rejectNext) { rejectNext = false; return route.fulfill({ status: 503, json: { detail: '模拟未接收' } }); }
-    const mode = body.text.includes('听写') ? 'dictation' : 'tapping';
-    const exerciseResult = body.text.startsWith('生成') ? { id: `${runId}-${mode}`, title: mode === 'dictation' ? '活动听写 B' : '活动击拍 B', mode, description: '测试练习', exercise: { timeSignature: { beats: 4, beatType: 4 }, measures: [1, 2].map(() => ({ elements: [{ kind: 'note', noteValue: 'whole' }] })) } } : null;
-    messages.push({ id: body.message_id, role: 'user', parts: [{ type: 'text', text: body.text }],
-      metadata: { created_at: new Date().toISOString(), page_context: body.page_context } });
-    const id = `answer-${messages.length}`, callId = `call-${messages.length}`;
-    const parts = [{ type: 'step-start' }];
-    const events = [{ type: 'start', messageId: id }, { type: 'start-step' }];
-    if (exerciseResult) {
-      parts.push({ type: 'tool-propose_rhythm_exercise', toolCallId: callId, state: 'output-available', input: {}, output: { generated_exercise: exerciseResult } });
-      events.push({ type: 'tool-input-available', toolName: 'propose_rhythm_exercise', toolCallId: callId, input: {} },
-        { type: 'tool-output-available', toolCallId: callId, output: { generated_exercise: exerciseResult } });
-    }
-    parts.push({ type: 'text', text: '模拟分析回答', state: 'done' });
-    messages.push({ id, role: 'assistant', parts });
-    events.push({ type: 'text-start', id: 't1' }, { type: 'text-delta', id: 't1', delta: '模拟分析回答' },
-      { type: 'text-end', id: 't1' }, { type: 'finish-step' }, { type: 'finish' });
-    return route.fulfill({ contentType: 'text/event-stream',
-      body: events.map(event => `data: ${JSON.stringify(event)}\n\n`).join('') + 'data: [DONE]\n\n' });
+    const text = body.messages[0].parts[0].text;
+    if (!text.startsWith('生成')) return route.continue();
+    const mode = text.includes('听写') ? 'dictation' : 'tapping';
+    const proposal = { title: mode === 'dictation' ? '活动听写 B' : '活动击拍 B', mode, description: '测试练习',
+      exercise: { timeSignature: { beats: 4, beatType: 4 }, measures: [1, 2].map(() => ({ elements: [{ kind: 'note', noteValue: 'whole' }] })) } };
+    return route.continue({ headers: { ...route.request().headers(), 'x-test-exercise': encodeURIComponent(JSON.stringify(proposal)) } });
   });
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.goto(`${origin}/preset/basic-values-01`);
@@ -56,7 +37,7 @@ async (page) => {
     await Promise.all([page.waitForResponse(response => response.url().includes('/messages')), input.press('Enter')]);
     await waitFor(() => document.querySelector("#assistant-input")?.placeholder !== "可以继续输入，回答结束后发送…", "等待会话空闲");
     check(submissions.length === count + 1, '只发送一次消息');
-    return submissions.at(-1).page_context.state;
+    return submissions.at(-1).messages[0].metadata.page_context.state;
   }
   await ask('生成击拍');
   await page.getByRole('button', { name: '开始击拍', exact: true }).click();

@@ -55,10 +55,10 @@ export function ConversationActions({ item, busy, onRename, onDelete }: {
         onEscapeKeyDown={event => { event.preventDefault(); event.stopPropagation(); setOpen(false); }}
         onInteractOutside={() => { interactedOutside.current = true; }}
         onCloseAutoFocus={event => { event.preventDefault(); if (!openingDialog.current && !interactedOutside.current) restoreFocus(); }}>
-        <DropdownMenu.Item disabled={busy || item.is_running || item.unreadable} onSelect={() => {
+        <DropdownMenu.Item disabled={busy || item.unreadable} onSelect={() => {
           openingDialog.current = true; setDraft(item.title); setError(""); setAction("rename");
         }}><Pencil size={16} aria-hidden="true" />重命名</DropdownMenu.Item>
-        <DropdownMenu.Item className="assistant-conversation-delete" disabled={busy || item.is_running} onSelect={() => { openingDialog.current = true; setError(""); setAction("delete"); }}>
+        <DropdownMenu.Item className="assistant-conversation-delete" disabled={busy} onSelect={() => { openingDialog.current = true; setError(""); setAction("delete"); }}>
           <Trash2 size={16} aria-hidden="true" />删除
         </DropdownMenu.Item>
       </DropdownMenu.Content>

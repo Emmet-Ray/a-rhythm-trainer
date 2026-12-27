@@ -1,15 +1,18 @@
-export type Provider = "deepseek" | "chatgpt";
-export type ModelSelection = { provider: Provider; model: string };
-export type Connection = {
-  configured: boolean; model: string; models: { id: string; name: string; supports_images?: boolean | null }[];
-  catalog_updated_at: number; needs_authorization?: boolean; account?: string;
-};
-export type Connections = { provider: Provider; deepseek: Connection; chatgpt: Connection };
-export const providerNames: Record<Provider, string> = { deepseek: "DeepSeek", chatgpt: "ChatGPT" };
-export const providers: Provider[] = ["deepseek", "chatgpt"];
+import { queryOptions } from "@tanstack/react-query";
 
-/** 仅传输公开连接状态；服务端不会回传已保存的密钥或令牌 */
-export async function requestConnections<T = Connections>(path = "", method = "GET", body?: unknown, signal?: AbortSignal): Promise<T> {
+export type ModelSelection = { provider: string; model: string };
+export type Connection = {
+  name: string;
+  auth: "api_key" | "oauth";
+  configured: boolean;
+  models: { id: string; name: string; supports_images?: boolean | null }[];
+  needs_authorization?: boolean;
+  account?: string;
+  usage_url?: string;
+};
+export type Connections = Record<string, Connection>;
+
+async function request(path: string, method: string, body?: unknown, signal?: AbortSignal) {
   const response = await fetch(`/api/model-connections${path}`, {
     method, cache: "no-store", headers: { "Content-Type": "application/json" },
     body: body === undefined ? undefined : JSON.stringify(body),
@@ -19,11 +22,42 @@ export async function requestConnections<T = Connections>(path = "", method = "G
   if (!response.ok) throw new Error(typeof value.detail === "string" ? value.detail : "模型服务请求失败");
   return value;
 }
-export function connectionsChanged() {
-  window.dispatchEvent(new Event("model-connections-changed"));
+
+function parseConnections(value: unknown): Connections {
+  if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("模型服务配置格式异常");
+  for (const service of Object.values(value)) {
+    if (!service || typeof service.name !== "string" || !["api_key", "oauth"].includes(service.auth)
+      || typeof service.configured !== "boolean" || !Array.isArray(service.models)
+      || service.models.some((item: Connection["models"][number]) => !item || typeof item.id !== "string" || typeof item.name !== "string"))
+      throw new Error("模型服务配置格式异常");
+  }
+  return value as Connections;
 }
 
-/** 默认选择变化不代表凭证或目录发生变化 */
-export function selectionChanged(selection: ModelSelection) {
-  window.dispatchEvent(new CustomEvent("model-selection-changed", { detail: selection }));
+export const connectionsOptions = queryOptions({
+  queryKey: ["model-connections"],
+  staleTime: Infinity,
+  queryFn: async ({ signal }) => parseConnections(await request("", "GET", undefined, signal)),
+});
+
+export async function refreshModels(provider: string): Promise<Connections> {
+  return parseConnections(await request(`/${encodeURIComponent(provider)}/models`, "POST"));
+}
+
+export async function saveApiKey(provider: string, key: string): Promise<Connections> {
+  return parseConnections(await request(`/${encodeURIComponent(provider)}/key`, "PUT", { key }));
+}
+
+export async function removeApiKey(provider: string): Promise<Connections> {
+  return parseConnections(await request(`/${encodeURIComponent(provider)}/key`, "DELETE"));
+}
+
+export async function authorize(provider: string): Promise<string> {
+  const { url } = await request(`/${encodeURIComponent(provider)}/authorize`, "POST");
+  return url;
+}
+
+export async function disconnect(provider: string): Promise<{ connections: Connections; message: string }> {
+  const { connections, message } = await request(`/${encodeURIComponent(provider)}/authorization`, "DELETE");
+  return { connections: parseConnections(connections), message };
 }

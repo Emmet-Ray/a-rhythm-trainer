@@ -3,7 +3,7 @@ async page => {
   const origin = new URL(page.url()).origin;
   await page.route(url=>url.pathname.startsWith('/api/'),route=>{
     const path=new URL(route.request().url()).pathname;
-    return route.fulfill({json:path.includes('sessions')?[]:path.includes('model-connections')?{provider:'deepseek',deepseek:{configured:true,models:['deepseek-chat']},chatgpt:{configured:false,models:[]}}:{status:'ready',message:''}});
+    return route.fulfill({json:path.includes('sessions')?[]:path.includes('model-connections')?{deepseek: { name: 'DeepSeek', auth: 'api_key', configured:true,models:[{id:'deepseek-chat',name:'DeepSeek'}]},chatgpt: { name: 'ChatGPT', auth: 'oauth', configured:false,models:[]}}:{status:'ready',message:''}});
   });
   await page.setViewportSize({ width: 1676, height: 900 });
   await page.addInitScript(() => performance.setResourceTimingBufferSize(2000));

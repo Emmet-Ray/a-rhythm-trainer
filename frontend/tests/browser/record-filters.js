@@ -1,5 +1,8 @@
-// 用受控慢请求验证筛选稳定性，所有接口均模拟，不读写日常数据或调用模型。
+// 使用 tests.assistant_browser 隔离后端和模拟模型。
 async page => {
+  const instance = await page.request.get(new URL('/api/test/assistant', page.url()).href);
+  if (!instance.ok() || !(await instance.json()).isolated) throw Error('需要 tests.assistant_browser 模拟后端');
+  await page.evaluate(() => localStorage.setItem('rhythm:assistant-model:v1', JSON.stringify({ provider: 'deepseek', model: 'test' })));
   const origin = new URL(page.url()).origin;
   const check = (value, message) => { if (!value) throw new Error(message); };
   await page.unrouteAll({ behavior: 'ignoreErrors' });
@@ -7,19 +10,7 @@ async page => {
   await page.setViewportSize({ width: 1600, height: 1000 });
   const errors = []; page.on('pageerror', error => errors.push(error.message));
   const contexts = [];
-  const selection = { provider: 'deepseek', model: 'test-model' };
-  const session = { id: 'filters', messages: [], is_running: false, last_run_status: null, model_selection: selection };
-  await page.route('**/api/model-connections**', route => route.fulfill({ json: { provider: 'deepseek', deepseek: { configured: true, model: 'test-model', models: [{ id: 'test-model', name: 'Test' }] }, chatgpt: { configured: false, models: [] } } }));
-  await page.route('**/api/assistant/**', route => {
-    const url = route.request().url();
-    if (url.endsWith('/status')) return route.fulfill({ json: { status: 'ready', message: '' } });
-    if (url.endsWith('/messages')) {
-      contexts.push(route.request().postDataJSON().page_context);
-      const events = [{ type: 'start', messageId: 'a' }, { type: 'text-start', id: 't' }, { type: 'text-delta', id: 't', delta: '收到' }, { type: 'text-end', id: 't' }, { type: 'finish' }];
-      return route.fulfill({ contentType: 'text/event-stream', body: events.map(e => `data: ${JSON.stringify(e)}\n\n`).join('') + 'data: [DONE]\n\n' });
-    }
-    return route.fulfill({ json: session });
-  });
+  page.on('request', req => { if (req.url().endsWith('/messages')) contexts.push(req.postDataJSON().messages[0].metadata.page_context); });
   const record = (mode, page = 1) => ({ id: mode + page, source: 'preset', exerciseId: mode, title: (mode === 'tapping' ? '击拍记录' : '听写记录') + page, mode, attemptCount: 10 });
   let controlled = false, receive, requestCount = 0;
   const pending = [];

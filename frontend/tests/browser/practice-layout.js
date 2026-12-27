@@ -8,7 +8,7 @@ async page => {
   await page.route(url=>url.pathname.startsWith('/api/'),route=>{
     const url=new URL(route.request().url());
     let json={status:'unavailable'};
-    if(url.pathname.includes('model-connections')) json={provider:'deepseek',deepseek:{configured:false,models:[]},chatgpt:{configured:false,models:[]}};
+    if(url.pathname.includes('model-connections')) json={deepseek: { name: 'DeepSeek', auth: 'api_key', configured:false,models:[]},chatgpt: { name: 'ChatGPT', auth: 'oauth', configured:false,models:[]}};
     if(url.pathname.includes('/custom-exercises/')) json={id:url.pathname.split('/').at(-1),name:'四分音符',mode:url.pathname.endsWith('dictation')?'dictation':'tapping',created_at:'2026-10-13T00:00:00Z',exercise};
     if(url.pathname.endsWith('/lookup'))json=null;
     if(url.pathname.endsWith('/records') && route.request().method()==='POST')json={id:'layout-record'};

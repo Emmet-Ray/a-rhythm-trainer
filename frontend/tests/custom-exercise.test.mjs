@@ -160,11 +160,9 @@ test("听写小节反馈与导航同步，未验证或清除后不显示结果",
   assert.doesNotMatch(render(undefined), /data-verdict|draft-measure-feedback/);
 });
 
-test("首页检查配置期间隐藏聊天控件，传统入口仅保留在导航", async () => {
+test("首页检查配置期间隐藏聊天控件，导航提供统一练习入口", async () => {
   const html = await renderApp("/");
   assert.match(html, /<title>首页 · 节奏训练<\/title>/);
-  assert.doesNotMatch(html, /aria-label="练习入口"/);
-  assert.doesNotMatch(html, /home-rhythm-mark|home-intro|<h1>节奏训练<\/h1>/);
   assert.match(html, /<svg[^>]*class="brand-mark"[^>]*aria-hidden="true"[^>]*focusable="false"/);
   assert.match(withoutSvg(html), /class="brand"[^>]*>节奏训练/);
   assert.match(html, /aria-label="正在加载对话"/);
@@ -182,7 +180,6 @@ test("随机工作区保留模式切换并可返回练习入口", async () => {
   assert.match(html, /aria-label="训练方式"/);
   assert.match(html, /<h1[^>]*>随机练习<\/h1>/);
   assert.match(html, /节奏听写/);
-  assert.doesNotMatch(html, /几何游戏|选择训练方式/);
 });
 
 test("预设列表与详情都在 preset 下，旧 practice 地址不再兼容", async () => {
@@ -217,10 +214,9 @@ test("三个子页面保留原有布局并能返回练习入口", async () => {
       assert.match(html, /class="preset-question-heading"[^]*?aria-label="训练方式"[^]*?<\/header>\s*<section id="preset-question-list"/);
       assert.match(html, /aria-label="练习主题"/);
       assert.match(html, /<select/);
-      assert.doesNotMatch(html, /几何游戏|未开放|href="\/preset\/eighths-01"/);
+      assert.doesNotMatch(html, /href="\/preset\/eighths-01"/);
     }
   }
-  assert.match(withoutSvg(await renderApp("/login")), /href="\/"[^>]*><span>节奏助手/);
 });
 
 test("主导航仅有三类内容及辅助入口，练习详情仍归练习，移动菜单默认关闭", async () => {
@@ -249,7 +245,6 @@ test("设计系统覆盖公共页头、首页、预设列表与击拍页，其�
   const home = await renderApp("/");
   assert.match(home, /aria-label="正在加载对话"/);
   assert.match(home, /<form hidden="" class="assistant-composer"/);
-  assert.doesNotMatch(home, /aria-label="练习入口"/);
   assert.equal((home.match(/id="assistant-input"/g) ?? []).length, 1);
   assert.match(await renderApp("/preset"), /class="design-system preset-library"/);
   const tapping = await renderApp("/preset/basic-values-01");
@@ -283,15 +278,12 @@ test("设计系统覆盖公共页头、首页、预设列表与击拍页，其�
   }
 });
 
-test("关于页仅提供仓库与邮箱，导航保留独立折叠控制", async () => {
+test("关于页提供仓库与邮箱，导航高亮当前页", async () => {
   const html = await renderApp("/about");
   assert.match(html, /关于 · 节奏训练/);
   assert.match(html, /aria-current="page" href="\/about"/);
   assert.match(html, /href="https:\/\/github.com\/Emmet-Ray\/a-rhythm-trainer" target="_blank" rel="noopener noreferrer"/);
-  assert.match(html, /class="site-sidebar-heading"/);
   assert.match(html, /href="mailto:mengtaoli@bupt.edu.cn"/);
-  assert.doesNotMatch(html, /about-description|逐步建立节奏感/);
-  assert.ok(html.indexOf('class="site-sidebar-toggle"') < html.indexOf('class="site-navigation"'));
 });
 
 test("404 状态页提供与错误类型对应的主要返回入口", async () => {
@@ -305,7 +297,7 @@ test("404 状态页提供与错误类型对应的主要返回入口", async () =
   }
 });
 
-test("设置页不要求登录，明暗模式、配色与游戏双球外观独立选择", async () => {
+test("设置页的明暗模式、配色与游戏双球外观独立选择", async () => {
   const html = await renderApp("/settings?category=appearance");
   assert.match(html, /class="design-system settings-page"/);
   assert.match(html, /aria-current="page" href="\/settings\?category=appearance"/);
@@ -319,17 +311,15 @@ test("设置页不要求登录，明暗模式、配色与游戏双球外观独�
   assert.match(html, /青绿色/);
   assert.match(html, /恢复默认/);
   assert.doesNotMatch(html, /settings-unavailable/);
-  assert.doesNotMatch(html, /请登录后/);
 });
 
-test("设置页提供四个分类，默认展示外观且没有账号入口", async () => {
+test("设置页提供四个分类，默认展示外观", async () => {
   const html = await renderApp("/settings");
   for (const [id, title] of [
     ["appearance", "外观"], ["local-data", "本地数据"],
     ["sound", "声音"], ["tapping-precision", "击拍精度"],
   ]) {
-    const badge = "";
-    assert.match(withoutSvg(html), new RegExp(`<button[^>]*aria-pressed="${id === "appearance"}"[^>]*>${title}${badge}</button>`));
+    assert.match(withoutSvg(html), new RegExp(`<button[^>]*aria-pressed="${id === "appearance"}"[^>]*>${title}</button>`));
   }
   for (const id of ["local-data", "sound", "tapping-precision"]) {
     assert.doesNotMatch(html, new RegExp(`id="${id}-heading"`));
@@ -471,7 +461,6 @@ test("自定义题库提供模式切换和新建入口", async () => {
   assert.match(html, /aria-label="训练方式"/);
   assert.match(html, /节奏听写/);
   assert.match(html, /href="\/custom\/tapping\/new"/);
-  assert.doesNotMatch(html, /class="practice-return"|选择训练方式|几何游戏/);
 });
 
 

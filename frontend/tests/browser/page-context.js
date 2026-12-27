@@ -1,41 +1,15 @@
-// playwright-cli run-code --filename；拦截模型请求，检查真实页面发送的上下文。
+// 使用 tests.assistant_browser 隔离后端和模拟模型。
 async (page) => {
+  const instance = await page.request.get(new URL('/api/test/assistant', page.url()).href);
+  if (!instance.ok() || !(await instance.json()).isolated) throw Error('需要 tests.assistant_browser 模拟后端');
+  await page.evaluate(() => localStorage.setItem('rhythm:assistant-model:v1', JSON.stringify({ provider: 'deepseek', model: 'test' })));
   const check = (ok, message) => { if (!ok) throw new Error(message); };
   const origin = new URL(page.url()).origin;
   await page.unrouteAll({ behavior: 'ignoreErrors' });
   await page.evaluate(() => localStorage.removeItem('rhythm:assistant:v1:instance'));
-  await page.route('**/api/model-connections**', route => route.fulfill({ json: {
-    provider: 'deepseek', deepseek: { configured: true, model: 'test-model', models: [{ id: 'test-model', name: '测试模型', supports_images: true }] },
-    chatgpt: { configured: false, model: '', models: [] },
-  } }));
   const errors = []; page.on('pageerror', error => errors.push(error.message));
-  let messages = [];
   const requests = [];
-  const session = () => ({ id: 'pages', messages, is_running: false, model_selection: { provider: 'deepseek', model: 'test-model' }, last_run_status: messages.length ? 'completed' : null });
-  await page.route('**/api/assistant/status', route => route.fulfill({ json: { status: 'ready', message: '' } }));
-  await page.route('**/api/assistant/sessions', route => { messages = []; return route.fulfill({ json: session() }); });
-  await page.route('**/api/assistant/sessions/*', route => route.fulfill({ json: session() }));
-  await page.route('**/api/assistant/sessions/*/cards/*', route => route.fulfill({ json: route.request().postDataJSON() }));
-  await page.route('**/api/assistant/sessions/*/messages', route => {
-    const body = route.request().postDataJSON(); requests.push(body);
-    const exerciseResult = null;
-    messages.push({ id: body.message_id, role: 'user', parts: [{ type: 'text', text: body.text }],
-      metadata: { created_at: new Date().toISOString(), page_context: body.page_context } });
-    const id = `answer-${messages.length}`, callId = `call-${messages.length}`;
-    const parts = [{ type: 'step-start' }];
-    const events = [{ type: 'start', messageId: id }, { type: 'start-step' }];
-    if (exerciseResult) {
-      parts.push({ type: 'tool-propose_rhythm_exercise', toolCallId: callId, state: 'output-available', input: {}, output: { generated_exercise: exerciseResult } });
-      events.push({ type: 'tool-input-available', toolName: 'propose_rhythm_exercise', toolCallId: callId, input: {} },
-        { type: 'tool-output-available', toolCallId: callId, output: { generated_exercise: exerciseResult } });
-    }
-    parts.push({ type: 'text', text: '收到', state: 'done' });
-    messages.push({ id, role: 'assistant', parts });
-    events.push({ type: 'text-start', id: 't1' }, { type: 'text-delta', id: 't1', delta: '收到' },
-      { type: 'text-end', id: 't1' }, { type: 'finish-step' }, { type: 'finish' });
-    return route.fulfill({ contentType: 'text/event-stream',
-      body: events.map(event => `data: ${JSON.stringify(event)}\n\n`).join('') + 'data: [DONE]\n\n' });
-  });
+  page.on('request', req => { if (req.url().endsWith('/messages')) requests.push(req.postDataJSON()); });
   await page.setViewportSize({ width: 1600, height: 1100 });
   async function visit(path) {
     await page.goto(origin + path);
@@ -50,13 +24,13 @@ async (page) => {
     await page.waitForFunction(() => !document.querySelector('button[aria-label="发送"]')?.disabled);
     await Promise.all([page.waitForResponse(r => r.url().includes('/messages')), input.press('Enter')]);
     await page.waitForFunction(() => document.querySelector("#assistant-input")?.placeholder !== "可以继续输入，回答结束后发送…");
-    return requests.at(-1).page_context;
+    return requests.at(-1).messages[0].metadata.page_context;
   }
   // 原生模态打开后助手位于 inert 背景；预填草稿后触发既有 submit handler，验证快照而不改变焦点规则。
   async function askUnderDialog() {
     await Promise.all([page.waitForResponse(r => r.url().includes('/messages')), page.locator('#assistant-input').evaluate(el => el.closest('form').requestSubmit())]);
     await page.waitForFunction(() => document.querySelector("#assistant-input")?.placeholder !== "可以继续输入，回答结束后发送…");
-    return requests.at(-1).page_context;
+    return requests.at(-1).messages[0].metadata.page_context;
   }
   await visit('/random');
   check((await ask()).page === 'random_practice', '随机直接进入练习');

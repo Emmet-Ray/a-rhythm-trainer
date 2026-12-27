@@ -17,8 +17,7 @@ async page => {
       return animation;
     };
   });
-  await page.route('**/api/assistant/status', r => r.fulfill({ json: { status: 'ready', message: '' } }));
-  await page.route('**/api/model-connections**', r => r.fulfill({ json: { provider: 'deepseek', deepseek: { configured: true, model: 'test', models: [{ id: 'test', name: 'Test' }] }, chatgpt: { configured: false, models: [] } } }));
+  await page.route('**/api/model-connections**', r => r.fulfill({ json: { deepseek: { name: 'DeepSeek', auth: 'api_key', configured: true, models: [{ id: 'test', name: 'Test' }] }, chatgpt: { name: 'ChatGPT', auth: 'oauth', configured: false, models: [] } } }));
   await page.route('**/api/assistant/sessions**', r => r.fulfill({ json: { sessions: [], total: 0 } }));
   await page.goto(origin + '/settings');
   await page.getByRole('heading', { name: '设置', exact: true }).waitFor();
@@ -45,7 +44,7 @@ async page => {
   await page.getByRole('link', { name: '节奏游戏', exact: true }).click();
   release();
   await entered('/game');
-  await page.getByRole('heading', { name: '节奏游戏', exact: true }).waitFor();
+  await page.locator('#game-levels-heading').waitFor();
   await page.getByRole('link', { name: '关于', exact: true }).click();
   await entered('/about');
   await page.locator('.about-page').waitFor();

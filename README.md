@@ -59,7 +59,7 @@ docker compose -f compose.dev.yaml up --build --watch
 
 ### 配置 AI 助手（可选）
 
-在「设置 → 模型服务」中配置模型。目前支持 DeepSeek API Key 和 ChatGPT 订阅授权。
+在「设置 → 模型服务」中配置模型。目前支持 DeepSeek API Key、智谱 AI 国内标准 API Key 和 ChatGPT 订阅授权。
 
 ## 开发与扩展
 

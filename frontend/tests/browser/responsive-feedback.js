@@ -6,10 +6,9 @@ async page => {
     exercise: { timeSignature: { beats: 4, beatType: 4 }, measures: [1, 2].map(() => ({ elements: [{ kind: 'note', noteValue: 'whole' }] })) } };
   await page.route(`${origin}/api/assistant/**`, route => {
     const path = new URL(route.request().url()).pathname;
-    return route.fulfill({ json: path.endsWith('/status') ? { status: 'ready', message: '' }
-      : path.endsWith('/sessions') ? { sessions: [], total: 0 }
+    return route.fulfill({ json: path.endsWith('/sessions') ? { sessions: [], total: 0 }
       : path.includes('/cards/') ? route.request().postDataJSON()
-      : { id: 'responsive', is_running: false, last_run_status: 'completed', messages: Array.from({length: 5}, (_, i) => ({ id: `reply-${i}`, role: 'assistant',
+      : { id: 'responsive', head_id: 'head', messages: Array.from({length: 5}, (_, i) => ({ id: `reply-${i}`, role: 'assistant',
         parts: [{type: 'text', text: '这是一段较长的回复，用于检查窄屏文字换行和滚动位置 '.repeat(12)},
           { type: 'tool-propose_rhythm_exercise', toolCallId: `call-${i}`, state: 'output-available', input: {}, output: { generated_exercise: {...proposal, id: `exercise-${i}`} } }] })) } });
   });

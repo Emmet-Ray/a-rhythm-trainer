@@ -1,21 +1,34 @@
 import { Chat } from "@ai-sdk/react";
 import { DefaultChatTransport, generateId, type FileUIPart } from "ai";
-import { renameSession, AssistantApiError, assistantFetch, createSession, getSession, type AssistantMessage, type ChatSession, saveCardState, selectSessionModel, type CardState } from "../api/assistant";
-import { selectionChanged, type ModelSelection } from "../api/modelConnections";
+import { renameSession, AssistantApiError, assistantFetch, getSession, type AssistantMessage, type ChatSession, saveCardState, selectSessionModel, type CardState } from "../api/assistant";
+import type { ModelSelection } from "../api/modelConnections";
 import type { PageContext } from "./assistantContext";
+import { queryClient } from "../query/queryClient";
 
-type State = { initialized: boolean; session: Omit<ChatSession, "messages"> | null; acceptedInput?: AssistantMessage;
-  restoring: boolean; busy: boolean; selectingModel: boolean; needsSync: boolean; expired: boolean; error: string; notice: string };
-const initial = (): State => ({ initialized: true, session: null, restoring: false, busy: false, selectingModel: false,
+export const historyKey = ["assistant-sessions"] as const;
+
+type State = { draftSelection?: ModelSelection; initialized: boolean; session: Omit<ChatSession, "messages"> | null; acceptedInput?: AssistantMessage;
+  restoring: boolean; busy: boolean; needsSync: boolean; expired: boolean; error: string; notice: string };
+const preferenceKey = "rhythm:assistant-model:v1";
+function modelPreference(): ModelSelection | undefined {
+  try {
+    const value = JSON.parse(localStorage.getItem(preferenceKey) ?? "null");
+    if (typeof value?.provider === "string" && typeof value.model === "string")
+      return { provider: value.provider, model: value.model };
+  } catch { /* 允许在禁用存储时手动选模。 */ }
+}
+function rememberModel(selection: ModelSelection) {
+  try { localStorage.setItem(preferenceKey, JSON.stringify(selection)); } catch { /* 当前选择仍有效。 */ }
+}
+const initial = (): State => ({ draftSelection: modelPreference(), initialized: true, session: null, restoring: false, busy: false,
   needsSync: false, expired: false, error: "", notice: "" });
-type Operation = { stream: AbortController; lifetime: AbortController; userId?: string; accepted?: boolean; completed?: boolean };
+type Operation = { lifetime: AbortController; userMessageId?: string; stopped?: boolean; savedHead?: string };
 export type SendResult = "accepted" | "rejected" | "unknown";
 
 /** SDK 管理消息与流；这里仅协调服务端会话、运行互斥及中断后的核对。 */
 export class AssistantConversation {
   private state = initial();
   private storageKey: string | null;
-  private cardWrites = new Map<string, Promise<void>>();
   constructor(identity?: string) {
     this.storageKey = identity ? `rhythm:assistant:v1:${identity}` : null;
     this.state.initialized = !identity;
@@ -33,20 +46,17 @@ export class AssistantConversation {
   }
   async open(id: string): Promise<boolean> {
     if (this.state.restoring) return false;
-    this.modelWrite?.abort(); this.modelWrite = null;
-    this.update({ selectingModel: false });
     const interrupted = !!this.operation || this.state.needsSync;
     if (this.operation) {
       // 切换只停止旧请求；保留其可见内容，目标读取失败时仍可同步原会话。
       // 换一个 Chat 实例隔离旧流的迟到片段，避免写入目标对话。
       const messages = this.chat.messages;
       this.operation.lifetime.abort();
-      this.operation.stream.abort();
       void this.chat.stop();
       this.chat = this.createChat();
       this.chat.messages = messages;
     }
-    const op = { stream: new AbortController(), lifetime: new AbortController() };
+    const op = { lifetime: new AbortController() };
     this.operation = op;
     this.update({ busy: true, restoring: true, error: "", notice: "" });
     try {
@@ -55,10 +65,7 @@ export class AssistantConversation {
       this.chat = this.createChat();
       this.chat.messages = session.messages;
       this.remember(id);
-      this.update({ session, expired: false, needsSync: session.is_running,
-        notice: session.is_running ? "这段对话仍在生成，正在同步已保存的内容。"
-          : session.last_run_status === "cancelled" ? "上次回答已中断，已恢复保存的内容。"
-          : session.last_run_status === "failed" ? "上次生成未完成，已恢复保存的内容。" : "" });
+      this.update({ session, expired: false, needsSync: false });
       return true;
     } catch (error) {
       if (this.current(op)) {
@@ -77,61 +84,44 @@ export class AssistantConversation {
     if (this.state.session?.id === id) this.update({ session: { ...this.state.session, ...saved } });
     return saved;
   }
-  saveCard(exerciseId: string, value: CardState) {
-    const sessionId = this.state.session?.id;
-    if (!sessionId) return;
-    const key = `${sessionId}:${exerciseId}`;
-    const task = (this.cardWrites.get(key) ?? Promise.resolve()).then(async () => {
-      try {
-        const saved = await saveCardState(sessionId, exerciseId, value, new AbortController().signal);
-        if (this.state.session?.id === sessionId) this.update({ session: { ...this.state.session,
-          card_states: { ...this.state.session.card_states, [exerciseId]: saved } } });
-      } catch {
-        if (this.state.session?.id === sessionId) this.update({ error: "练习卡片状态未能保存，请重新操作后再刷新。" });
-      }
-    }).finally(() => { if (this.cardWrites.get(key) === task) this.cardWrites.delete(key); });
-    this.cardWrites.set(key, task);
+  async saveCard(exerciseId: string, value: CardState) {
+    const id = this.state.session?.id;
+    if (!id) return;
+    try {
+      const saved = await saveCardState(id, exerciseId, value, new AbortController().signal);
+      if (this.state.session?.id === id) this.update({ session: { ...this.state.session,
+        card_states: { ...this.state.session.card_states, [exerciseId]: saved } } });
+    } catch {
+      if (this.state.session?.id === id) this.update({ error: "练习卡片状态未能保存。" });
+    }
   }
   private operation: Operation | null = null;
-  private modelWrite: AbortController | null = null;
-  private modelRevision = 0;
   private listeners = new Set<() => void>();
   chat = this.createChat();
   private createChat() {
-    return new Chat<AssistantMessage>({
+    const chat = new Chat<AssistantMessage>({
       onData: part => {
         const op = this.operation;
-        if (!op?.userId || !this.current(op) || !this.state.session) return;
-        if (part.type !== "data-turn-accepted" && part.type !== "data-turn-completed") return;
-        const data = part.data as Record<string, unknown>;
-        if (!data || data.user_id !== op.userId || typeof data.title !== "string" || typeof data.updated_at !== "string")
-          throw new Error("会话确认信息异常，请同步状态。");
-        if (part.type === "data-turn-accepted") {
-          if (typeof data.created_at !== "string") throw new Error("输入确认时间异常。");
-          op.accepted = true;
-          const input = this.chat.messages.find(message => message.id === op.userId);
-          this.update({ acceptedInput: input && { ...input, metadata: { ...input.metadata, created_at: data.created_at } },
-            session: { ...this.state.session, title: data.title, updated_at: data.updated_at, is_running: true, last_run_status: "running" } });
-        } else {
-          if (!op.accepted || typeof data.assistant_id !== "string" || this.chat.messages.at(-1)?.id !== data.assistant_id)
-            throw new Error("回复确认信息异常，请同步状态。");
-          op.completed = true;
-          this.update({ session: { ...this.state.session, title: data.title, updated_at: data.updated_at, is_running: false, last_run_status: "completed" } });
-        }
+        if (chat !== this.chat || !op?.userMessageId || part.type !== "data-conversation-saved") return;
+        const data = part.data as { conversation_id?: unknown; entry_ids?: unknown };
+        const ids = data?.entry_ids;
+        if (data?.conversation_id !== this.state.session?.id || !Array.isArray(ids) || !ids.length
+          || !ids.every(id => typeof id === "string" && id.length > 0))
+          throw new Error("会话保存信息异常，请同步状态。");
+        op.savedHead = ids.at(-1);
       },
       transport: new DefaultChatTransport({
-        prepareSendMessagesRequest: ({ messages, body }) => {
-          const message = messages.at(-1)!;
-          return { api: `/api/assistant/sessions/${encodeURIComponent(this.state.session!.id)}/messages`,
-            body: { text: message.parts.filter(part => part.type === "text").map(part => part.text).join(""),
-              images: message.parts.filter(part => part.type === "file").map(part => ({ media_type: part.mediaType, data: part.url.split(",")[1] })),
-              message_id: message.id, page_context: body?.page_context ?? null } };
+        prepareSendMessagesRequest: ({ messages, trigger }) => {
+          const session = this.state.session!;
+          return { api: `/api/assistant/sessions/${encodeURIComponent(session.id)}/messages`,
+            body: { id: session.id, trigger, messages: messages.slice(-1),
+              modelSelection: session.head_id ? undefined : session.model_selection, pydanticAiEntryId: session.head_id } };
         },
         fetch: (url, options) => assistantFetch(String(url), options ?? {},
-          AbortSignal.any([options?.signal ?? new AbortController().signal,
-            this.operation!.stream.signal, this.operation!.lifetime.signal]), 135_000),
+          options?.signal ?? this.operation!.lifetime.signal, 135_000),
       }),
     });
+    return chat;
   }
   getSnapshot = () => this.state;
   subscribe = (listener: () => void) => { this.listeners.add(listener); return () => { this.listeners.delete(listener); }; };
@@ -148,89 +138,91 @@ export class AssistantConversation {
   private async reconcile(op: Operation) {
     const id = this.state.session?.id;
     if (!id) return;
-    // SDK 流结束可能略早于服务器释放占用；短暂读取重试不重发模型请求。
-    for (let attempt = 0; attempt < 8; attempt++) {
-      const modelRevision = this.modelRevision;
-      const session = await getSession(id, op.lifetime.signal);
-      if (!this.current(op)) return;
-      if (modelRevision !== this.modelRevision) session.model_selection = this.state.session?.model_selection;
-      this.update({ session, needsSync: session.is_running });
-      if (!session.is_running) this.chat.messages = session.messages;
-      if (!session.is_running) {
-        if (op.stream.signal.aborted) this.update({ notice: session.last_run_status === "completed"
-          ? "回答已完成，已从后端恢复完整记录。" : "已停止，下面的记录已与后端同步。" });
-        else if (session.last_run_status === "failed" && !this.state.error)
-          this.update({ error: "本轮生成未完成，已保留生成的练习和完整记录。" });
-        else if (session.last_run_status === "cancelled")
-          this.update({ notice: "本轮回答已中断，已与后端同步记录。" });
-        return;
-      }
-      await new Promise(resolve => setTimeout(resolve, 150));
-      op.lifetime.signal.throwIfAborted();
-    }
-    this.update({ notice: "后端仍在收尾，请稍后同步状态。" });
-  }
-  /** Changing the next model never interrupts the active response or replaces its messages. */
-  async selectModel(selection: ModelSelection): Promise<boolean> {
-    if (this.modelWrite || this.state.restoring || this.state.needsSync || this.state.expired || (this.operation && !this.state.session)) return false;
-    const controller = new AbortController();
-    this.modelWrite = controller;
-    const active = () => this.modelWrite === controller && !controller.signal.aborted;
-    this.update({ selectingModel: true, error: "" });
+    let session: ChatSession;
     try {
-      if (!this.state.session) {
-        const session = await createSession(controller.signal, selection);
-        if (!active()) return false;
-        this.remember(session.id);
-        this.update({ session });
-      }
-      const saved = await selectSessionModel(this.state.session!.id, selection, controller.signal);
-      if (!active()) return false;
-      this.modelRevision++;
-      this.update({ session: { ...this.state.session!, model_selection: saved.model_selection }, notice: saved.selection_notice || "" });
-      if (!saved.selection_notice) selectionChanged(selection);
+      session = await getSession(id, op.lifetime.signal);
+    } catch (error) {
+      // 首轮失败时 SDK 从未创建记录。保留选择和草稿供下次发送。
+      if (!(error instanceof AssistantApiError && error.status === 404 && this.state.session?.head_id === null)) throw error;
+      session = { ...this.state.session, messages: [] };
+    }
+    if (!this.current(op)) return;
+    if (session.head_id) {
+      this.remember(id);
+      void queryClient.invalidateQueries({ queryKey: historyKey });
+    }
+    this.chat.messages = session.messages;
+    this.update({ session, needsSync: false, expired: false });
+    if (!op.userMessageId) return;
+    const saved = session.messages.some(m => m.role === "user" && m.id === op.userMessageId);
+    if (saved) this.update({ error: "", notice: "回答已保存，已恢复完整记录。" });
+    else if (op.stopped) this.update({ error: "", notice: "已停止，消息已放回输入框。" });
+    else if (!this.state.error) this.update({ error: "本轮生成未完成，消息已放回输入框。" });
+  }
+  async selectModel(selection: ModelSelection): Promise<boolean> {
+    if (this.operation || this.state.needsSync || this.state.expired) return false;
+    const session = this.state.session;
+    if (!session?.head_id) {
+      rememberModel(selection);
+      this.update({ draftSelection: selection, session: null, error: "", notice: "" });
+      return true;
+    }
+    const op = { lifetime: new AbortController() };
+    this.operation = op;
+    this.update({ busy: true, error: "" });
+    try {
+      const saved = await selectSessionModel(session.id, selection, op.lifetime.signal);
+      if (!this.current(op)) return false;
+      this.update({ session: { ...this.state.session!, model_selection: saved.model_selection }, notice: "" });
+      rememberModel(saved.model_selection);
       return true;
     } catch (error) {
-      if (active()) this.update({ error: error instanceof Error ? error.message : "模型选择未能保存", needsSync: !!this.state.session });
+      if (this.current(op)) this.update({ error: error instanceof Error ? error.message : "模型选择未能保存", needsSync: !(error instanceof AssistantApiError && error.status === 400) });
       return false;
     } finally {
-      if (active()) { this.modelWrite = null; this.update({ selectingModel: false }); }
+      if (this.current(op)) { this.operation = null; this.update({ busy: false }); }
     }
   }
+  private async finishSend(op: Operation) {
+    const session = this.state.session;
+    const messages = this.chat.messages;
+    const input = messages.at(-2), reply = messages.at(-1);
+    if (!op.savedHead || !session || input?.role !== "user" || input.id !== op.userMessageId ||
+        reply?.role !== "assistant" || op.stopped || this.chat.error) {
+      await this.reconcile(op);
+      return;
+    }
+    // SDK 在提交后发出保存事件。保留流中的卡片和本地交互，只校准用户消息时间。
+    const created_at = reply.metadata?.created_at ?? input.metadata?.created_at;
+    const acceptedInput = { ...input, metadata: { ...input.metadata, created_at } };
+    this.chat.messages = [...messages.slice(0, -2), acceptedInput, reply];
+    this.remember(session.id);
+    void queryClient.invalidateQueries({ queryKey: historyKey });
+    this.update({ draftSelection: undefined, acceptedInput, session: { ...session, head_id: op.savedHead, updated_at: created_at } });
+  }
   async send(text: string, context: PageContext | null, selection?: ModelSelection, images: FileUIPart[] = []): Promise<SendResult> {
-    if (this.operation || this.modelWrite || this.state.needsSync || this.state.expired || (!text.trim() && !images.length)) return "rejected";
-    const op: Operation = { stream: new AbortController(), lifetime: new AbortController(), userId: generateId() };
+    if (this.operation || this.state.needsSync || this.state.expired || (!text.trim() && !images.length)) return "rejected";
+    const op: Operation = { lifetime: new AbortController(), userMessageId: generateId() };
     this.operation = op;
     const pageContext = structuredClone(context);
     this.update({ busy: true, error: "", notice: "" });
     try {
-      if (!this.state.session) {
-        const session = await createSession(op.lifetime.signal, selection);
-        if (!this.current(op)) return "unknown";
-        this.remember(session.id);
-        this.update({ session });
+      if (!this.state.session?.head_id) {
+        this.update({ session: { id: this.chat.id, head_id: null, model_selection: selection ?? this.state.draftSelection } });
       }
-      op.stream.signal.throwIfAborted();
       const chat = this.chat;
       chat.clearError();
-      await chat.sendMessage({ id: op.userId, role: "user", parts: [...(text ? [{ type: "text" as const, text }] : []), ...images], metadata: { created_at: new Date().toISOString(), page_context: pageContext } },
-        { body: { page_context: pageContext } });
+      await chat.sendMessage({ id: op.userMessageId, role: "user", parts: [...(text ? [{ type: "text" as const, text, state: "done" as const }] : []), ...images], metadata: { created_at: new Date().toISOString(), page_context: pageContext } });
       if (chat.error) throw chat.error;
     } catch (error) {
       if (this.current(op)) {
-        if (op.stream.signal.aborted) this.update({ notice: "已请求停止，正在核对已保存的记录。" });
+        if (op.stopped) this.update({ notice: "已请求停止，正在核对已保存的记录。" });
         else this.update({ error: error instanceof Error ? error.message : "助手请求失败。" });
         if (error instanceof AssistantApiError && error.status === 404) this.update({ expired: true });
       }
     } finally {
       if (this.current(op)) {
-        try {
-          if (!op.completed) await this.reconcile(op);
-          else if (this.state.acceptedInput) {
-            const input = this.state.acceptedInput;
-            this.chat.messages = this.chat.messages.map(message => message.id === input.id ? input : message);
-          }
-        }
+        try { await this.finishSend(op); }
         catch (error) {
           if (this.current(op)) this.update({ needsSync: true,
             expired: error instanceof AssistantApiError && error.status === 404,
@@ -243,12 +235,12 @@ export class AssistantConversation {
       }
     }
     if (op.lifetime.signal.aborted || this.state.needsSync) return "unknown";
-    return op.accepted || this.chat.messages.some(message => message.id === op.userId && message.role === "user") ? "accepted" : "rejected";
+    return this.chat.messages.some(message => message.id === op.userMessageId && message.role === "user") ? "accepted" : "rejected";
   }
-  stop() { this.operation?.stream.abort(); void this.chat.stop(); }
+  stop() { if (this.operation) this.operation.stopped = true; void this.chat.stop(); }
   async sync() {
     if (this.operation || !this.state.session || this.state.expired) return;
-    const op = { stream: new AbortController(), lifetime: new AbortController() };
+    const op = { lifetime: new AbortController() };
     this.operation = op;
     this.update({ busy: true, error: "", notice: "" });
     try { await this.reconcile(op); }
@@ -262,8 +254,7 @@ export class AssistantConversation {
   }
   reset(forget = true) {
     if (forget) this.remember(null);
-    this.modelWrite?.abort(); this.modelWrite = null;
-    this.operation?.lifetime.abort(); this.operation?.stream.abort(); this.operation = null;
+    this.operation?.lifetime.abort(); this.operation = null;
     void this.chat.stop();
     this.chat = this.createChat();
     this.state = initial(); this.listeners.forEach(listener => listener());

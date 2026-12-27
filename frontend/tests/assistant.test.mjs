@@ -4,17 +4,18 @@ import { createServer } from "vite";
 
 const server = await createServer({ configFile: false,
   server: { middlewareMode: true, watch: null, ws: false }, optimizeDeps: { noDiscovery: true, include: [] } });
-let api, AssistantConversation, AssistantContext, parseGeneratedExercise;
+let AssistantConversation, AssistantContext, parseGeneratedExercise, connectionsOptions, queryClient;
 try {
   ({ parseGeneratedExercise } = await server.ssrLoadModule("/src/exercises/GeneratedExercise.ts"));
-  api = await server.ssrLoadModule("/src/api/assistant.ts");
+  ({ queryClient } = await server.ssrLoadModule("/src/query/queryClient.ts"));
+  ({ connectionsOptions } = await server.ssrLoadModule("/src/api/modelConnections.ts"));
   ({ AssistantConversation } = await server.ssrLoadModule("/src/assistant/conversation.ts"));
   ({ AssistantContext } = await server.ssrLoadModule("/src/assistant/assistantContext.ts"));
 } finally { await server.close(); }
 const stamp = "2026-10-03T02:00:00+00:00";
 const snapshot = { page: "editor", description: "编辑页", state: { measure_count: 2 } };
-const empty = () => ({ id: "session1", messages: [], is_running: false, last_run_status: null });
-const final = () => ({ ...empty(), last_run_status: "completed", messages: [
+const empty = () => ({ id: "session1", messages: [], head_id: null });
+const final = () => ({ ...empty(), head_id: "head", messages: [
   { id: "u1", role: "user", parts: [{ type: "text", text: "问题" }], metadata: { created_at: stamp, page_context: snapshot } },
   { id: "a1", role: "assistant", parts: [{ type: "step-start" }, { type: "text", text: "完整回答", state: "done" }] },
 ] });
@@ -33,7 +34,7 @@ test("双击不重复提交，同步失败时阻止下一次发送", async t => 
   let release;
   const waiting = new Promise(resolve => { release = resolve; });
   const fetch = t.mock.method(globalThis, "fetch", async (url, options) => {
-    if (url === "/api/assistant/sessions") { await waiting; return Response.json(empty()); }
+    await waiting;
     if (options.method === "POST") return sse();
     throw new TypeError("network");
   });
@@ -56,6 +57,7 @@ test("新对话或身份重置后，旧请求不会恢复旧历史", async t => 
   });
   const conversation = new AssistantConversation();
   const running = conversation.send("旧问题", snapshot);
+  await new Promise(resolve=>setImmediate(resolve));
   conversation.reset(); release(); await running;
   assert.equal(conversation.getSnapshot().session, null);
   assert.equal(conversation.getSnapshot().busy, false);
@@ -126,58 +128,39 @@ test("覆盖面板的编辑目标优先，背景更新不抢占，关闭后恢�
   assert.equal(scope.getApplySnapshot(), updated);
 });
 
-test("配置状态区分可用、未配置与配置错误，不创建会话", async t => {
-  for (const status of ["ready", "unconfigured", "invalid"]) {
-    const mock = t.mock.method(globalThis, "fetch", async () => Response.json({ status, message: "提示" }));
-    assert.deepEqual(await api.getAssistantStatus(new AbortController().signal), { status, message: "提示" });
-    assert.equal(mock.mock.calls[0].arguments[0], "/api/assistant/status");
-    mock.mock.restore();
-  }
-});
-
-test("配置查询拒绝异常响应，不误判为助手可用", async t => {
-  t.mock.method(globalThis, "fetch", async () => Response.json({ status: "ready" }));
-  await assert.rejects(api.getAssistantStatus(new AbortController().signal), /状态格式异常/);
-});
-
 test("SDK 消费分片中文，仅提交新消息与快照，结束后核对服务端历史", async t => {
   let request;
   t.mock.method(globalThis, "fetch", async (url, options) => {
-    if (url === "/api/assistant/sessions") return Response.json(empty());
     if (options.method === "POST") { request = JSON.parse(options.body); return sse(); }
-    const saved = final(); saved.messages[0].id = request.message_id;
+    const saved = final(); saved.id=request.id; saved.messages[0].id = request.messages[0].id;
     return Response.json(saved);
   });
   const c = new AssistantConversation();
   await c.send("问题", snapshot);
-  assert.deepEqual(Object.keys(request).sort(), ["images", "message_id", "page_context", "text"]);
-  assert.deepEqual(request.page_context, snapshot);
-  assert.equal(request.text, "问题");
+  assert.deepEqual(Object.keys(request).sort(), ["id", "messages", "pydanticAiEntryId", "trigger"]);
+  assert.equal(request.id, c.chat.id);
+  assert.equal(request.trigger, "submit-message");
+  assert.equal(request.messages.length, 1);
+  assert.deepEqual(request.messages[0].metadata.page_context, snapshot);
+  assert.equal(request.messages[0].parts[0].text, "问题");
   assert.equal(c.chat.messages[1].parts[1].text, "完整回答");
   assert.equal(c.getSnapshot().busy, false);
   assert.equal("messages" in c.getSnapshot().session, false);
-  assert.equal(c.getSnapshot().acceptedInput.id, request.message_id);
+  assert.equal(c.getSnapshot().acceptedInput.id, request.messages[0].id);
   c.dispose();
 });
 
-test("SDK 工具结果在后续回复前可用，停止后从服务端保留已生成练习", async t => {
-  let controller, userId;
+test("SDK 工具结果在后续回复前可用，停止后移除未保存的整轮内容", async t => {
+  let controller;
   const output = { generated_exercise: { id: "p1" } };
   t.mock.method(globalThis, "fetch", async (url, options) => {
-    if (url === "/api/assistant/sessions") return Response.json(empty());
     if (options.method === "POST") {
-      userId = JSON.parse(options.body).message_id;
       return new Response(new ReadableStream({ start(c) {
         controller = c;
         options.signal.addEventListener("abort", () => c.error(options.signal.reason), { once: true });
       } }), { headers: { "Content-Type": "text/event-stream" } });
     }
-    return Response.json({ ...empty(), last_run_status: "cancelled", messages: [
-      { id: userId, role: "user", parts: [{ type: "text", text: "问题" }] },
-      { id: "a1", role: "assistant", parts: [{ type: "step-start" }, {
-        type: "tool-propose_rhythm_exercise", toolCallId: "c1", state: "output-available", input: {}, output,
-      }] },
-    ] });
+    return new Response(null,{status:404});
   });
   const c = new AssistantConversation();
   const pending = c.send("问题", snapshot);
@@ -191,8 +174,8 @@ test("SDK 工具结果在后续回复前可用，停止后从服务端保留已�
   await tick();
   assert.equal(c.getSnapshot().busy, true);
   assert.deepEqual(c.chat.messages[1].parts[1].output, output);
-  c.stop(); await pending;
-  assert.deepEqual(c.chat.messages[1].parts[1].output, output);
+  c.stop(); assert.equal(await pending, "rejected");
+  assert.deepEqual(c.chat.messages.map(message => message.id), []);
   assert.equal(c.getSnapshot().busy, false);
   assert.match(c.getSnapshot().notice, /已停止/);
   c.dispose();
@@ -201,11 +184,12 @@ test("SDK 工具结果在后续回复前可用，停止后从服务端保留已�
 test("SDK 错误与过期会话不自动重发，未确认同步时阻止继续发送", async t => {
   let posts = 0;
   t.mock.method(globalThis, "fetch", async (url, options) => {
-    if (url === "/api/assistant/sessions") return Response.json(empty());
     if (options.method === "POST") { posts++; return new Response("", { status: 404 }); }
+    if (!posts) return Response.json(final());
     return new Response("", { status: 404 });
   });
   const c = new AssistantConversation();
+  await c.open("session1");
   await c.send("问题", snapshot);
   assert.equal(c.getSnapshot().expired, true);
   assert.equal(posts, 1);
@@ -215,9 +199,8 @@ test("SDK 错误与过期会话不自动重发，未确认同步时阻止继续�
 
 test("流中未收到错误事件时，仍按后端最终状态提示失败", async t => {
   t.mock.method(globalThis, "fetch", async (url, options) => {
-    if (url === "/api/assistant/sessions") return Response.json(empty());
     if (options.method === "POST") return sse(events.slice(0, -2));
-    return Response.json({ ...final(), last_run_status: "failed" });
+    return new Response(null,{status:404});
   });
   const c = new AssistantConversation();
   await c.send("问题", snapshot);
@@ -265,16 +248,22 @@ test("打开历史期间新建会话，迟到响应不能覆盖新会话", async
   assert.deepEqual(conversation.chat.messages, []);
 });
 
-test("恢复仍在运行的会话时禁止重发，后续同步恢复最终回答", async t => {
-  let calls = 0;
-  t.mock.method(globalThis, "fetch", async () => Response.json(++calls === 1 ? { ...empty(), is_running: true, last_run_status: "running" } : final()));
-  const conversation = new AssistantConversation();
-  assert.equal(await conversation.open("session1"), true);
-  assert.equal(conversation.getSnapshot().needsSync, true);
-  assert.equal(await conversation.send("不要重复调用", null), "rejected");
-  await conversation.sync();
-  assert.equal(conversation.getSnapshot().needsSync, false);
-  assert.equal(conversation.chat.messages.at(-1).parts.at(-1).text, "完整回答");
+test("版本冲突后恢复新历史，不自动重发问题", async t => {
+  let posts = 0;
+  t.mock.method(globalThis, "fetch", async (url, options) => {
+    if (options.method === "POST") {
+      posts++;
+      assert.equal(JSON.parse(options.body).pydanticAiEntryId, "head");
+      return sse([{ type: "error", errorText: "会话已变化" }]);
+    }
+    return Response.json({ ...final(), head_id: posts ? "newer" : "head" });
+  });
+  const c = new AssistantConversation();
+  await c.open("session1");
+  assert.equal(await c.send("尚未保存", null), "rejected");
+  assert.equal(posts, 1);
+  assert.equal(c.getSnapshot().session.head_id, "newer");
+  assert.equal(c.chat.messages.length, 2);
 });
 
 test("初始化在恢复结果确定前保持等待，没有历史时才进入新对话", async t => {
@@ -303,7 +292,6 @@ for (const fail of [false, true]) test(`生成中切换历史：${fail ? "失败
   let ready, oldSignal;
   const streaming = new Promise(resolve => { ready = resolve; });
   t.mock.method(globalThis, "fetch", async (url, options) => {
-    if (url === "/api/assistant/sessions") return Response.json(empty());
     if (options.method === "POST") {
       oldSignal = options.signal;
       return new Response(new ReadableStream({ start(controller) {
@@ -315,9 +303,10 @@ for (const fail of [false, true]) test(`生成中切换历史：${fail ? "失败
       if (fail) throw new TypeError("offline");
       return Response.json({ ...final(), id: "session2" });
     }
-    return Response.json({ ...final(), last_run_status: "cancelled" });
+    return Response.json(final());
   });
   const c = new AssistantConversation();
+  await c.open("session1");
   const pending = c.send("原会话问题", snapshot);
   await streaming;
   assert.equal(c.getSnapshot().busy, true);
@@ -346,9 +335,9 @@ test("按对话保存模型，保存期间不发送消息，切换失败保留�
   t.mock.method(globalThis, "fetch", async (url, options) => {
     if (options.method === "PUT") {
       await new Promise(resolve => { release = resolve; });
-      return fail ? Response.json({ detail: "模型不可用" }, { status: 400 }) : Response.json({ ...empty(), model_selection: JSON.parse(options.body) });
+      return fail ? Response.json({ detail: "模型不可用" }, { status: 400 }) : Response.json({ model_selection: JSON.parse(options.body) });
     }
-    return Response.json({ ...empty(), model_selection: deep });
+    return Response.json({ ...final(), model_selection: deep });
   });
   const conversation = new AssistantConversation();
   await conversation.open("session1");
@@ -365,116 +354,72 @@ test("按对话保存模型，保存期间不发送消息，切换失败保留�
   assert.equal(conversation.getSnapshot().error, "模型不可用");
 });
 
-test("新对话取消了未完成的模型选择，迟到结果不能恢复旧会话", async t => {
-  let release;
-  t.mock.method(globalThis, "fetch", async () => {
-    await new Promise(resolve => { release = resolve; });
-    return Response.json(empty());
+test("新对话只在首次发送时提交选择，生成时拒绝切换模型", async t => {
+  const choice = {provider:"deepseek",model:"test"};
+  const requests=[];
+  t.mock.method(globalThis,"fetch",async (url,options)=>{
+    const body=JSON.parse(options.body);
+    requests.push(body);
+    return sse([...events.slice(0,-1),{type:"data-conversation-saved",transient:true,data:{conversation_id:body.id,entry_ids:["version"]}},events.at(-1)]);
   });
-  const conversation = new AssistantConversation();
-  const pending = conversation.selectModel({ provider: "deepseek", model: "deepseek-test" });
-  conversation.reset(); release();
-  assert.equal(await pending, false);
-  assert.equal(conversation.getSnapshot().session, null);
+  const c=new AssistantConversation();
+  assert.ok(await c.selectModel(choice));
+  assert.equal(requests.length,0);
+  const pending=c.send("第一轮",null);
+  assert.equal(await c.selectModel({provider:"other",model:"other"}),false);
+  assert.equal(await pending,"accepted");
+  assert.equal(await c.send("第二轮",null),"accepted");
+  assert.equal(requests.length,2);
+  assert.deepEqual(requests[0].modelSelection,choice);
+  assert.equal(requests[1].modelSelection,undefined);
+  assert.equal(requests[1].pydanticAiEntryId,"version");
 });
 
-
-test("新对话发送时固定界面上展示的模型，不受另一页面更改默认值影响", async t => {
-  let creation;
-  const selection = { provider: "deepseek", model: "deepseek-test" };
-  t.mock.method(globalThis, "fetch", async (url, options) => {
-    if (url === "/api/assistant/sessions") { creation = JSON.parse(options.body); return Response.json({ ...empty(), model_selection: selection }); }
-    if (options.method === "POST") return sse();
-    return Response.json({ ...final(), model_selection: selection });
-  });
-  const conversation = new AssistantConversation();
-  await conversation.send("问题", null, selection);
-  assert.deepEqual(creation, selection);
+test("选模偏好由浏览器保存，打开旧会话不改变偏好", async t => {
+  const previous = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+  const values = new Map();
+  Object.defineProperty(globalThis, "localStorage", { configurable: true, value: {
+    getItem: key => values.get(key), setItem: (key, value) => values.set(key, value),
+  } });
+  t.after(() => { if (previous) Object.defineProperty(globalThis, "localStorage", previous); else delete globalThis.localStorage; });
+  const choice = { provider: "deepseek", model: "new" };
+  const other = { provider: "chatgpt", model: "old" };
+  const fetch = t.mock.method(globalThis, "fetch", async (_, options) =>
+    Response.json(options.method === "PUT" ? {model_selection: other} : {...final(), model_selection: other}));
+  const c = new AssistantConversation();
+  await c.selectModel(choice);
+  assert.deepEqual(new AssistantConversation().getSnapshot().draftSelection, choice);
+  await c.open("session1");
+  assert.deepEqual(c.getSnapshot().session.model_selection, other);
+  assert.deepEqual(new AssistantConversation().getSnapshot().draftSelection, choice);
+  await c.selectModel(other);
+  c.reset();
+  assert.deepEqual(c.getSnapshot().draftSelection, other);
+  assert.equal(fetch.mock.calls.length, 2);
 });
 
-for (const duringSync of [false, true]) test(`回复${duringSync ? '同步时' : '生成时'}切换模型不会中断消息，也不会被旧快照覆盖`, async t => {
-  const deep = { provider: 'deepseek', model: 'deepseek-test' };
-  const gpt = { provider: 'chatgpt', model: 'gpt-test' };
-  const previousWindow = globalThis.window;
-  globalThis.window = new EventTarget();
-  t.after(() => { if (previousWindow === undefined) delete globalThis.window; else globalThis.window = previousWindow; });
-  let release, reached;
-  const blocked = new Promise(resolve => { release = resolve; });
-  const checkpoint = new Promise(resolve => { reached = resolve; });
-  let sending = false, streamSignal, selected = deep;
-  t.mock.method(globalThis, 'fetch', async (url, options) => {
-    if (options.method === 'PUT') {
-      selected = JSON.parse(options.body);
-      return Response.json({ ...empty(), model_selection: selected });
-    }
-    if (options.method === 'POST') {
-      streamSignal = options.signal;
-      sending = true;
-      if (!duringSync) { reached(); await blocked; }
-      return sse();
-    }
-    const value = { ...(sending ? final() : empty()), model_selection: selected };
-    if (sending && duringSync) { reached(); await blocked; }
-    return Response.json(value);
-  });
-  const conversation = new AssistantConversation();
-  await conversation.open('session1');
-  const running = conversation.send('问题', null);
-  await checkpoint;
-  const chatInstance = conversation.chat;
-  assert.equal(await conversation.selectModel(gpt), true);
-  assert.equal(conversation.getSnapshot().busy, true);
-  assert.deepEqual(conversation.getSnapshot().session.model_selection, gpt);
-  assert.equal(streamSignal.aborted, false);
-  assert.equal(conversation.chat, chatInstance);
-  release(); await running;
-  assert.deepEqual(conversation.getSnapshot().session.model_selection, gpt);
-  assert.equal(conversation.chat.messages.at(-1).parts.at(-1).text, '完整回答');
-  assert.equal(conversation.getSnapshot().busy, false);
-});
-
-test("默认选择保存失败不把已成功的会话切换报成失败，也不触发目录刷新", async t => {
-  const previousWindow = globalThis.window;
-  globalThis.window = new EventTarget();
-  t.after(() => { if (previousWindow === undefined) delete globalThis.window; else globalThis.window = previousWindow; });
-  let connectionEvents = 0, selectionEvents = 0;
-  window.addEventListener('model-connections-changed', () => connectionEvents++);
-  window.addEventListener('model-selection-changed', () => selectionEvents++);
-  const choice = { provider: 'chatgpt', model: 'gpt-test' };
-  const notice = '当前对话已切换模型，但未能保存新对话的默认选择';
-  let failedDefault = true;
-  t.mock.method(globalThis, 'fetch', async (url, options) => Response.json({ ...empty(),
-    ...(options.method === 'PUT' ? { model_selection: choice, selection_notice: failedDefault ? notice : '' } : {}),
+test("助手与设置共用一次本地目录查询，不触发供应商刷新", async t => {
+  t.after(() => queryClient.clear());
+  const fetch = t.mock.method(globalThis, "fetch", async () => Response.json({
+    deepseek: { name: "DeepSeek", auth: "api_key", configured: true, models: [{ id: "test", name: "Test" }] },
   }));
-  const conversation = new AssistantConversation();
-  await conversation.open('session1');
-  assert.equal(await conversation.selectModel(choice), true);
-  assert.deepEqual(conversation.getSnapshot().session.model_selection, choice);
-  assert.equal(conversation.getSnapshot().notice, notice);
-  assert.equal(conversation.getSnapshot().needsSync, false);
-  assert.equal(conversation.getSnapshot().error, '');
-  assert.equal(connectionEvents, 0);
-  assert.equal(selectionEvents, 0);
-  failedDefault = false;
-  assert.equal(await conversation.selectModel(choice), true);
-  assert.equal(selectionEvents, 1);
-  assert.equal(connectionEvents, 0);
-  assert.equal(conversation.getSnapshot().notice, '');
+  const read = () => queryClient.fetchQuery(connectionsOptions);
+  await Promise.all([read(), read()]);
+  assert.equal((await read()).deepseek.models[0].id, "test");
+  assert.deepEqual(fetch.mock.calls.map(({arguments: [url, options]}) => [url, options.method]),
+    [["/api/model-connections", "GET"]]);
 });
-
 
 test("纯图片消息随本轮发送，恢复后保留 SDK 文件消息", async t => {
   const image = { type: "file", mediaType: "image/png", url: "data:image/png;base64,aGVsbG8=" };
   let request;
   t.mock.method(globalThis, "fetch", async (url, options) => {
-    if (url === "/api/assistant/sessions") return Response.json(empty());
     if (options.method === "POST") { request = JSON.parse(options.body); return sse(); }
-    return Response.json({ ...final(), messages: [{ id: request.message_id, role: "user", parts: [image] }] });
+    return Response.json({ ...final(), id: request.id, messages: [{ id: request.messages[0].id, role: "user", parts: [image] }] });
   });
   const c = new AssistantConversation();
   assert.equal(await c.send("", null, undefined, [image]), "accepted");
-  assert.equal(request.text, "");
-  assert.deepEqual(request.images, [{ media_type: "image/png", data: "aGVsbG8=" }]);
+  assert.deepEqual(request.messages[0].parts, [image]);
   assert.deepEqual(c.chat.messages[0].parts, [image]);
 });
 
@@ -483,31 +428,30 @@ for (const withImage of [false, true]) test(`完成确认后不读取快照，�
   const requests = [];
   t.mock.method(globalThis, "fetch", async (url, options) => {
     requests.push([url, options.method]);
-    if (url === "/api/assistant/sessions") return Response.json(empty());
     assert.equal(options.method, "POST", "正常完成不能读取会话快照");
     const body = JSON.parse(options.body);
-    const assistantId = `a${++posts}`;
+    assert.equal(body.messages.length, 1);
+    assert.equal(body.pydanticAiEntryId, posts ? "a1" : null);
+    const assistantMessageId = `a${++posts}`;
     return sse([
-      { type: "data-turn-accepted", transient: true, data: { user_id: body.message_id, created_at: stamp, title: "问题", updated_at: stamp } },
-      { type: "start", messageId: assistantId, messageMetadata: { created_at: stamp } },
+      { type: "start", messageId: assistantMessageId, messageMetadata: { created_at: stamp } },
       { type: "start-step" },
       { type: "tool-input-available", toolCallId: `tool-${posts}`, toolName: "propose_rhythm_exercise", input: {} },
       { type: "tool-output-available", toolCallId: `tool-${posts}`, output: { generated_exercise: { id: `exercise-${posts}` } } },
       { type: "finish-step" },
       ...events.slice(1, -1),
-      { type: "data-turn-completed", transient: true, data: { user_id: body.message_id, assistant_id: assistantId, title: "问题", updated_at: stamp } },
+      { type: "data-conversation-saved", transient: true, data: { conversation_id: body.id, entry_ids: ["entry", assistantMessageId] } },
       { type: "finish" },
     ]);
   });
   const c = new AssistantConversation();
   const images = withImage ? [{ type: "file", mediaType: "image/png", url: "data:image/png;base64,aGVsbG8=" }] : [];
   for (let i = 0; i < 2; i++) assert.equal(await c.send("问题", snapshot, undefined, images), "accepted");
-  assert.equal(requests.length, 3);
+  assert.equal(requests.length, 2);
   assert.equal(c.chat.messages.length, 4);
   assert.equal(c.chat.messages[1].parts.find(part => part.type === "tool-propose_rhythm_exercise").output.generated_exercise.id, "exercise-1");
   assert.equal(c.getSnapshot().needsSync, false);
-  assert.equal(c.getSnapshot().session.last_run_status, "completed");
-  assert.equal(c.getSnapshot().session.title, "问题");
+  assert.equal(c.getSnapshot().session.head_id, "a2");
   assert.equal(c.getSnapshot().acceptedInput.metadata.created_at, stamp);
   assert.ok(c.chat.messages.every(message => message.metadata.created_at === stamp));
   assert.ok(c.chat.messages.every(message => message.parts.every(part => !part.type.startsWith("data-"))));

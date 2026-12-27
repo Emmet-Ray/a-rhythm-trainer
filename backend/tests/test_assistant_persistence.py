@@ -1,214 +1,191 @@
-"""JSONL 持久化的真实文件与 HTTP 边界，不调用付费模型。"""
+"""会话保存、恢复和失败场景，全部走真实 HTTP。"""
+
 import asyncio
 import json
-from contextlib import aclosing
+import sqlite3
+from contextlib import closing
 
 import pytest
+from assistant_fakes import arguments, post
 from fastapi.testclient import TestClient
-from pydantic_ai.models.function import FunctionModel, DeltaToolCall
-from pydantic_ai.models.test import TestModel as SDKTestModel
 from pydantic_ai.messages import ToolReturnPart, UserPromptPart
+from pydantic_ai.models.function import DeltaToolCall
 
-from api.assistant import get_model
-from assistant.context import PageContext
-from assistant.journal import SessionStorageError
-from assistant.sessions import SessionStore, CardState
+from assistant.sessions import SessionStorageError, SessionStore
 from main import create_app
 
-OWNER = 'a' * 64
-ARGS = {"title": "入门听写", "mode": "dictation", "description": "入门", "exercise": {
-    "timeSignature": {"beats": 4, "beatType": 4},
-    "measures": [{"elements": [{"kind": "note", "noteValue": "whole"}]}]}}
+ROOT = "/api/assistant/sessions"
+PATH = ROOT + "/chat"
 
-async def generate(messages, info):
-    if any(isinstance(p, ToolReturnPart) for m in messages for p in m.parts):
-        yield '跟着节拍练习。'
+
+def tool(index, valid=True):
+    return DeltaToolCall(
+        name="propose_rhythm_exercise",
+        json_args=json.dumps(arguments() if valid else {}),
+        tool_call_id=f"call{index}",
+    )
+
+
+def results(messages):
+    return [p for m in messages for p in m.parts if isinstance(p, ToolReturnPart)]
+
+
+@pytest.mark.parametrize("batch", [1, 2])
+def test_cards_survive_restart_and_continue(assistant_model, batch):
+    @assistant_model
+    async def reply(messages, info):
+        count = len(results(messages))
+        if count < 2:
+            yield {i: tool(count + i) for i in range(batch)}
+        else:
+            yield "两道练习"
+
+    headers = {"Origin": "http://localhost:5173"}
+    with TestClient(create_app(), headers=headers) as client:
+        assert post(client, PATH).text.count("tool-output-available") == 2
+        saved = client.get(PATH).json()
+        assert len(saved["messages"]) == 2
+        cards = [
+            p["output"]["generated_exercise"]["id"]
+            for p in saved["messages"][1]["parts"]
+            if p.get("state") == "output-available"
+        ]
+        assert len(set(cards)) == len(cards) == 2
+        card = PATH + "/cards/" + cards[0]
+        assert client.put(card, json={"answer_viewed": True}).json() == {
+            "answer_viewed": True
+        }
+        assert client.put(card, json={"answer_viewed": False}).json()["answer_viewed"]
+        assert (
+            client.put(
+                PATH + "/cards/missing", json={"answer_viewed": True}
+            ).status_code
+            == 404
+        )
+    with TestClient(create_app(), headers=headers) as client:
+        restored = client.get(PATH).json()
+        assert restored["messages"] == saved["messages"]
+        assert restored["card_states"][cards[0]]["answer_viewed"]
+        assert "data-conversation-saved" in post(client, PATH, "next").text
+        assert len(client.get(PATH).json()["messages"]) == 4
+
+
+@pytest.mark.parametrize(
+    ("invalid", "total", "completed"),
+    [({1}, 8, True), (set(), 9, False), ({1, 3}, 8, False)],
+)
+def test_per_turn_limits(assistant_client, assistant_model, invalid, total, completed):
+    @assistant_model
+    async def model(messages, info):
+        if any(
+            isinstance(p, UserPromptPart) and p.content == "下一轮"
+            for m in messages
+            for p in m.parts
+        ):
+            yield "下一轮"
+            return
+        call = len(results(messages)) + 1
+        if call <= total + len(invalid):
+            yield {0: tool(call, call not in invalid)}
+        else:
+            yield "完成"
+
+    stream = post(assistant_client, PATH).text
+    assert stream.count("tool-output-available") == 8
+    assert ("data-conversation-saved" in stream) == completed
+    assert ("次数已达上限" in stream) != completed
+    if completed:
+        assert (
+            "data-conversation-saved"
+            in post(assistant_client, PATH, "u2", "下一轮").text
+        )
     else:
-        yield {0: DeltaToolCall(name='propose_rhythm_exercise', json_args=json.dumps(ARGS), tool_call_id='call1')}
-
-async def consume(session, model, message_id='u1'):
-    context = PageContext(page='home', description='首页', state={'practice_focus': {'exerciseId': 'old'}})
-    async with session.run('出一道听写题', model, context, message_id=message_id) as response:
-        return [chunk async for chunk in response.body_iterator]
+        assert assistant_client.get(PATH).status_code == 404
 
 
-def test_restart_restores_sdk_history_cards_context_and_continues(tmp_path):
-    store = SessionStore(tmp_path)
-    session = store.create(OWNER)
-    asyncio.run(consume(session, FunctionModel(stream_function=generate)))
-    snapshot = session.snapshot()
-    card = next(p['output']['generated_exercise'] for m in snapshot['messages'] for p in m['parts'] if p.get('state') == 'output-available')
-    session.update_card(card['id'], CardState(bpm=85, answer_viewed=True))
-    # 其他标签页不能把已曝光题目重新标记成未看答案。
-    assert session.update_card(card['id'], CardState(bpm=90, answer_viewed=False))['answer_viewed']
-    expected = session.snapshot()
-    store.close()
-    restored = SessionStore(tmp_path)
-    try:
-        loaded = restored.get(session.id, OWNER)
-        assert loaded.snapshot() == expected
-        assert restored.list(OWNER)['sessions'][0]['title'] == '出一道听写题'
-        async def continuation(messages, info):
-            assert any(isinstance(p, ToolReturnPart) for m in messages for p in m.parts)
-            assert any(isinstance(p, UserPromptPart) and isinstance(p.content, str) and 'practice_focus' in p.content for m in messages for p in m.parts)
-            yield '继续练习'
-        asyncio.run(consume(loaded, FunctionModel(stream_function=continuation), 'u2'))
-        assert len(loaded.turns) == 2
-        assert loaded.snapshot()['messages'][-1]['parts'][-1]['text'] == '继续练习'
-    finally:
-        restored.close()
+@pytest.mark.parametrize("timeout", [True, False])
+def test_failed_turn_discards_partial_card(
+    assistant_client, assistant_model, monkeypatch, timeout
+):
+    if timeout:
+        monkeypatch.setattr("assistant.agent.RUN_TIMEOUT_SECONDS", 0.35)
 
-
-def test_partial_tail_recovery_does_not_discard_complete_corrupt_lines(tmp_path):
-    store = SessionStore(tmp_path)
-    session = store.create(OWNER)
-    asyncio.run(consume(session, SDKTestModel(call_tools=[], custom_output_text='回答')))
-    path = store.journal.path(OWNER, session.id)
-    expected = session.snapshot()
-    store.close()
-    with path.open('ab') as file:
-        file.write(b'{"type":"check')
-    reopened = SessionStore(tmp_path)
-    assert reopened.get(session.id, OWNER).snapshot() == expected
-    assert path.read_bytes().endswith(b'\n')
-    reopened.close()
-    with path.open('ab') as file:
-        file.write(b'{broken}\n')
-    damaged = path.read_bytes()
-    reopened = SessionStore(tmp_path)
-    try:
-        with pytest.raises(SessionStorageError):
-            reopened.get(session.id, OWNER)
-        assert path.read_bytes() == damaged
-        assert reopened.list(OWNER)['sessions'][0]['unreadable']
-        reopened.delete(session.id, OWNER)
-        assert not path.exists()
-    finally:
-        reopened.close()
-
-
-def test_unfinished_checkpoint_recovers_tool_result_without_model_call(tmp_path):
-    async def scenario():
-        store = SessionStore(tmp_path)
-        session = store.create(OWNER)
-        waiting = asyncio.Event()
-        async def model(messages, info):
-            if any(isinstance(p, ToolReturnPart) for m in messages for p in m.parts):
-                waiting.set()
+    @assistant_model
+    async def model(messages, info):
+        if not results(messages):
+            yield {0: tool(1)}
+        else:
+            yield "未完成的回复"
+            if timeout:
                 await asyncio.Event().wait()
-            else:
-                yield {0: DeltaToolCall(name='propose_rhythm_exercise', json_args=json.dumps(ARGS), tool_call_id='call1')}
-        task = asyncio.create_task(consume(session, FunctionModel(stream_function=model)))
-        await asyncio.wait_for(waiting.wait(), 5)
-        path = store.journal.path(OWNER, session.id)
-        # 截取当时已落盘的文件，模拟进程被强制退出，未执行 finally。
-        checkpoint = path.read_bytes()
-        assert b'tool-return' in checkpoint
-        task.cancel()
-        with pytest.raises(asyncio.CancelledError):
-            await task
-        store.close()
-        path.write_bytes(checkpoint)
-        reopened = SessionStore(tmp_path)
-        try:
-            loaded = reopened.get(session.id, OWNER)
-            assert loaded.last_run_status == 'cancelled'
-            assert not loaded.is_running
-            assert any(p.get('state') == 'output-available' for m in loaded.snapshot()['messages'] for p in m['parts'])
-            assert json.loads(path.read_text().splitlines()[-1])['status'] == 'cancelled'
-        finally:
-            reopened.close()
-    asyncio.run(scenario())
+            raise RuntimeError("PRIVATE")
+
+    stream = post(assistant_client, PATH).text
+    assert "tool-output-available" in stream and "未完成的回复" in stream
+    assert "PRIVATE" not in stream and "data-conversation-saved" not in stream
+    assert ("助手运行超时" if timeout else "助手运行失败") in stream
+    assert assistant_client.get(PATH).status_code == 404
 
 
-def test_http_instance_restart_list_and_delete():
-    def app():
-        instance = create_app()
-        instance.dependency_overrides[get_model] = lambda: SDKTestModel(call_tools=[], custom_output_text='回答')
-        return instance
-    with TestClient(app()) as client:
-        first = client.post('/api/assistant/sessions')
-        assert 'set-cookie' not in first.headers
-        sid = first.json()['id']
-        endpoint = f'/api/assistant/sessions/{sid}'
-        client.post(endpoint + '/messages', json={'text': '第一条问题', 'message_id': 'u1'})
-        saved = client.get(endpoint).json()
-        assert client.get('/api/assistant/sessions').json()['total'] == 1
-        client.cookies.clear()
-        assert client.get(endpoint).status_code == 200
-        assert client.get('/api/assistant/sessions').json()['total'] == 1
-    with TestClient(app()) as client:
-        assert client.get(endpoint).json() == saved
-        assert client.post(endpoint + '/messages', json={'text': '再问', 'message_id': 'u1'}).status_code == 409
-        assert client.put(endpoint + '/cards/unknown', json={'bpm': 60, 'answer_viewed': False}).status_code == 404
-        assert client.delete(endpoint).status_code == 204
-        assert client.get(endpoint).status_code == 404
-        assert client.get('/api/assistant/sessions').json()['total'] == 0
+def test_tool_retry_and_continuation(assistant_client, assistant_model):
+    @assistant_model
+    async def model(messages, info):
+        if not results(messages):
+            yield {0: tool(1, False)}
+        else:
+            assert results(messages)[0].outcome == "retried"
+            yield "请补充谱面"
+
+    post(assistant_client, PATH)
+    saved = assistant_client.get(PATH).json()["messages"]
+    assert any(p.get("state") == "output-error" for p in saved[1]["parts"])
+    assert "data-conversation-saved" in post(assistant_client, PATH, "u2").text
+
+
+def test_listing_only_reads_summaries(assistant_client, monkeypatch):
+    client = assistant_client
+    post(client, PATH)
+    post(client, ROOT + "/other")
+    client.put(PATH + "/title", json={"title": "置顶"})
+
+    async def unexpected(*args, **kwargs):
+        pytest.fail("列表不应读取历史")
+
+    monkeypatch.setattr(
+        client.app.state.assistant_sessions.sdk, "read_history", unexpected
+    )
+    page = client.get(ROOT + "?limit=1").json()
+    assert page["total"] == 2 and page["sessions"][0]["title"] == "置顶"
+    assert client.get(ROOT + "?offset=1").json()["sessions"][0]["id"] == "other"
 
 
 def test_second_writer_is_rejected_and_lock_released(tmp_path):
-    store = SessionStore(tmp_path)
-    with pytest.raises(SessionStorageError):
+    with closing(SessionStore(tmp_path)), pytest.raises(SessionStorageError):
         SessionStore(tmp_path)
-    store.close()
     SessionStore(tmp_path).close()
 
 
-def test_disk_failure_does_not_start_model(tmp_path, monkeypatch):
-    async def scenario():
-        store = SessionStore(tmp_path)
-        session = store.create(OWNER)
-        def fail(*args, **kwargs):
-            raise SessionStorageError('对话保存失败')
-        monkeypatch.setattr(store.journal, 'append', fail)
-        try:
-            with pytest.raises(SessionStorageError):
-                await consume(session, SDKTestModel())
-            assert not session.is_running
-            assert not session.turns
-        finally:
-            store.close()
-    asyncio.run(scenario())
+@pytest.mark.parametrize("operation", ["save", "update"])
+def test_storage_failure(assistant_client, monkeypatch, operation):
+    async def fail(*args, **kwargs):
+        raise sqlite3.OperationalError("private-path")
 
-
-def test_cancel_while_accepting_keeps_memory_and_disk_consistent(tmp_path, monkeypatch):
-    from threading import Event
-    async def scenario():
-        store = SessionStore(tmp_path)
-        session = store.create(OWNER)
-        writing, release = Event(), Event()
-        append = store.journal.append
-        def delayed(owner, sid, record, **kwargs):
-            if record['type'] == 'turn_started':
-                writing.set()
-                assert release.wait(5)
-            append(owner, sid, record, **kwargs)
-        monkeypatch.setattr(store.journal, 'append', delayed)
-        task = asyncio.create_task(consume(session, SDKTestModel(call_tools=[])))
-        assert await asyncio.to_thread(writing.wait, 5)
-        task.cancel()
-        release.set()
-        with pytest.raises(asyncio.CancelledError):
-            await task
-        assert not session.is_running
-        assert session.last_run_status == 'cancelled'
-        expected = session.snapshot()
-        store.close()
-        reopened = SessionStore(tmp_path)
-        try:
-            assert reopened.get(session.id, OWNER).snapshot() == expected
-        finally:
-            reopened.close()
-    asyncio.run(scenario())
-
-
-def test_deleted_session_cannot_be_resurrected_by_pending_write(tmp_path):
-    store = SessionStore(tmp_path)
-    session = store.create(OWNER)
-    store.delete(session.id, OWNER)
-    try:
-        with pytest.raises(SessionStorageError):
-            session.save({'type': 'checkpoint'})
-        assert not store.journal.path(OWNER, session.id).exists()
-    finally:
-        store.close()
+    client = assistant_client
+    with monkeypatch.context() as patch:
+        patch.setattr(client.app.state.assistant_sessions.sdk, operation, fail)
+        if operation == "save":
+            with pytest.warns(UserWarning):
+                stream = post(client, PATH).text
+            assert (
+                '"type":"error"' in stream and "data-conversation-saved" not in stream
+            )
+            assert client.get(PATH).status_code == 404
+        else:
+            stream = post(client, PATH).text
+            assert "data-conversation-saved" in stream and "[DONE]" in stream
+            assert len(client.get(PATH).json()["messages"]) == 2
+        assert "private-path" not in stream
+    assert (
+        "data-conversation-saved"
+        in post(client, PATH if operation == "save" else ROOT + "/retry").text
+    )

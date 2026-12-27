@@ -1,5 +1,6 @@
 // 模拟可暂停的 SSE，不调用真实模型；验证生成期间输入、练习交互及 Markdown。
 async (page) => {
+  await page.evaluate(() => localStorage.setItem('rhythm:assistant-model:v1', JSON.stringify({ provider: 'deepseek', model: 'test' })));
   const check = (ok, message) => { if (!ok) throw new Error(message); };
   const origin = new URL(page.url()).origin;
   const errors = []; page.on('pageerror', error => errors.push(error.message));
@@ -13,28 +14,27 @@ async (page) => {
     window.uxMock = { requests, answer, finish: () => {}, reject: () => {} };
     window.fetch = async (input, options = {}) => {
       const url = String(input);
-      if (url.includes('/api/assistant/status')) return json({ status: 'ready', message: '' });
-      if (url.includes('/api/model-connections')) return json({ provider: 'deepseek', deepseek: { configured: true, model: 'test', models: [{ id: 'test', name: 'Test', supports_images: true }] }, chatgpt: { configured: false, models: [] } });
+      if (url.includes('/api/model-connections')) return json({ deepseek: { name: 'DeepSeek', auth: 'api_key', configured: true, models: [{ id: 'test', name: 'Test', supports_images: true }] }, chatgpt: { name: 'ChatGPT', auth: 'oauth', configured: false, models: [] } });
       if (url.includes('/cards/')) return json(JSON.parse(options.body));
       if (!url.includes('/api/assistant/sessions')) return fetchOriginal(input, options);
-      if (!url.endsWith('/messages')) return json({ id: 'ux', model_selection: { provider: 'deepseek', model: 'test' }, messages, is_running: running, last_run_status: running ? 'running' : messages.length ? 'completed' : null });
+      if (url.includes('/api/assistant/sessions?')) return json({ sessions: [], total: 0 });
+      if (!url.endsWith('/messages')) return json({ id: url.split('/').at(-1), model_selection: { provider: 'deepseek', model: 'test' }, messages, head_id: messages.at(-1)?.id ?? null });
       const body = JSON.parse(options.body); requests.push(body);
-      if (body.text === '模拟未接收') return new Promise(resolve => { window.uxMock.reject = () => resolve(new Response('{}', { status: 503 })); });
-      messages.push({ id: body.message_id, role: 'user', parts: [{ type: 'text', text: body.text }],
-        metadata: { created_at: new Date().toISOString(), page_context: body.page_context } });
+      if (body.messages[0].parts[0].text === '模拟未接收') return new Promise(resolve => { window.uxMock.reject = () => resolve(new Response('{}', { status: 503 })); });
       const id = 'a' + requests.length;
+      const confirmation = { type: 'data-conversation-saved', transient: true, data: { conversation_id: body.id, entry_ids: ['entry-' + id] } };
       const saved = { id, role: 'assistant', parts: [{ type: 'step-start' }] };
       if (requests.length === 1) {
         const output = { generated_exercise: { id: 'ux-practice', title: '可随时练习', mode: 'tapping', description: '',
           exercise: { timeSignature: { beats: 4, beatType: 4 }, measures: [{ elements: [{ kind: 'note', noteValue: 'whole' }] }] } } };
         saved.parts.push({ type: 'tool-propose_rhythm_exercise', toolCallId: 'c1', state: 'output-available', input: {}, output },
           { type: 'text', text: answer, state: 'done' });
-        messages.push(saved);
+        messages.push(body.messages[0], saved);
         const events = [{ type: 'start', messageId: id }, { type: 'start-step' },
           { type: 'tool-input-available', toolName: 'propose_rhythm_exercise', toolCallId: 'c1', input: {} },
           { type: 'tool-output-available', toolCallId: 'c1', output },
           { type: 'text-start', id: 't1' }, { type: 'text-delta', id: 't1', delta: answer },
-          { type: 'text-end', id: 't1' }, { type: 'finish-step' }, { type: 'finish' }];
+          { type: 'text-end', id: 't1' }, { type: 'finish-step' }, confirmation, { type: 'finish' }];
         return new Response(events.map(e => 'data: ' + JSON.stringify(e) + '\n\n').join(''), { headers: { 'Content-Type': 'text/event-stream' } });
       }
       running = true;
@@ -47,10 +47,10 @@ async (page) => {
           if (!running) return;
           running = false;
           saved.parts.push({ type: 'text', text: partial + '\n\n' + answer, state: 'done' });
-          messages.push(saved);
+          messages.push(body.messages[0], saved);
           emit(controller, { type: 'text-delta', id: 't1', delta: '\n\n' + answer });
           emit(controller, { type: 'text-end', id: 't1' }); emit(controller, { type: 'finish-step' });
-          emit(controller, { type: 'finish' }); controller.close();
+          emit(controller, confirmation); emit(controller, { type: 'finish' }); controller.close();
         };
         options.signal.addEventListener('abort', () => { if (running) { running = false; controller.error(options.signal.reason); } }, { once: true });
       } }), { headers: { 'Content-Type': 'text/event-stream' } });
@@ -74,7 +74,8 @@ async (page) => {
   check((await input.inputValue()).includes('\n'), '生成中 Enter 换行，不误触停止或发送');
   check(await page.evaluate(() => window.uxMock.requests.length) === 2, '不并发发送');
   check(await page.locator('.assistant-pending strong').innerText() === '保持均匀', '流式回复也渲染 Markdown');
-  await page.getByRole('link', { name: '随机练习', exact: true }).click();
+  await page.getByRole('link', { name: '练习', exact: true }).click();
+  await page.getByRole('link', { name: /^随机练习/ }).click();
   await page.getByRole('button', { name: '打开 AI 助手' }).click();
   await page.getByRole('separator', { name: '调整助手宽度' }).focus();
   await page.keyboard.press('ArrowLeft');
@@ -90,10 +91,11 @@ async (page) => {
   await page.evaluate(() => window.uxMock.finish());
   await page.waitForFunction(() => { const send = document.querySelector('button[aria-label="发送"]'); return send && !send.disabled; });
   check((await input.inputValue()).startsWith('下一条问题'), '回答完成不覆盖草稿');
+  const stoppedDraft = await input.inputValue();
   await input.press('Enter'); await page.getByRole('button', { name: '停止生成' }).waitFor();
   await input.fill('停止后还要问'); await page.getByRole('button', { name: '停止生成' }).click();
   await page.waitForFunction(() => { const send = document.querySelector('button[aria-label="发送"]'); return send && !send.disabled; });
-  check(await input.inputValue() === '停止后还要问', '停止保留新草稿');
+  check(await input.inputValue() === stoppedDraft + '\n\n停止后还要问', '停止保留原输入和新草稿');
   await input.fill('模拟未接收'); await input.press('Enter');
   await page.getByRole('button', { name: '停止生成' }).waitFor();
   await input.fill('失败期间写好的草稿'); await page.evaluate(() => window.uxMock.reject());

@@ -1,5 +1,8 @@
-// 使用模拟接口验证跨来源编辑与保存，不调用模型、不写入本地题库。
+// 使用 tests.assistant_browser 隔离后端和模拟模型。
 async page => {
+  const instance = await page.request.get(new URL('/api/test/assistant', page.url()).href);
+  if (!instance.ok() || !(await instance.json()).isolated) throw Error('需要 tests.assistant_browser 模拟后端');
+  await page.evaluate(() => localStorage.setItem('rhythm:assistant-model:v1', JSON.stringify({ provider: 'deepseek', model: 'test' })));
   page.on('dialog', dialog => { if (dialog.type() === 'beforeunload') void dialog.accept(); });
   const origin = new URL(page.url()).origin;
   await page.setViewportSize({ width: 1600, height: 1000 });
@@ -8,30 +11,15 @@ async page => {
     { elements: [{ kind: 'note', noteValue: 'whole' }] },
     { elements: [{ kind: 'note', noteValue: 'half' }, { kind: 'rest', noteValue: 'half' }] },
   ] };
-  const proposal = { id: 'editable-ai', title: '待校正的听写', mode: 'dictation', description: '', exercise };
-  let messages = [], saved = null, answerViewed = false, creates = 0, updates = 0, failSave = false;
+  const proposal = { title: '待校正的听写', mode: 'dictation', description: '测试', exercise };
+  let saved = null, answerViewed = false, creates = 0, updates = 0, failSave = false;
   const errors = []; page.on('pageerror', error => errors.push(error.message));
-  await page.route('**/api/assistant/**', async route => {
-    const url = route.request().url();
-    if (url.endsWith('/status')) return route.fulfill({ json: { status: 'ready', message: '' } });
-    if (url.includes('/cards/')) {
-      const state = route.request().postDataJSON();
-      answerViewed ||= state.answer_viewed === true;
-      return route.fulfill({ json: state });
-    }
-    if (url.includes('?offset=')) return route.fulfill({ json: { sessions: [], total: 0 } });
-    if (url.endsWith('/messages')) {
-      const body = route.request().postDataJSON();
-      messages = [{ id: body.message_id, role: 'user', parts: [{ type: 'text', text: body.text }] },
-        { id: 'a1', role: 'assistant', parts: [{ type: 'tool-propose_rhythm_exercise', toolCallId: 'c1', state: 'output-available', input: {}, output: { generated_exercise: proposal } }] }];
-      const events = [{ type: 'start', messageId: 'a1' }, { type: 'start-step' },
-        { type: 'tool-input-available', toolCallId: 'c1', toolName: 'propose_rhythm_exercise', input: {} },
-        { type: 'tool-output-available', toolCallId: 'c1', output: { generated_exercise: proposal } }, { type: 'finish-step' }, { type: 'finish' }];
-      return route.fulfill({ contentType: 'text/event-stream', body: events.map(e => `data: ${JSON.stringify(e)}\n\n`).join('') + 'data: [DONE]\n\n' });
-    }
-    return route.fulfill({ json: { id: 'edit-session', messages, is_running: false, last_run_status: messages.length ? 'completed' : null, model_selection: { provider: 'deepseek', model: 'test' } } });
+  await page.route('**/api/assistant/sessions/*/messages', route => {
+    return route.continue({ headers: { ...route.request().headers(), 'x-test-exercise': encodeURIComponent(JSON.stringify(proposal)) } });
   });
-  await page.route('**/api/model-connections**', route => route.fulfill({ json: { provider: 'deepseek', deepseek: { configured: true, model: 'test', models: [{ id: 'test', name: 'Test', supports_images: true }] }, chatgpt: { configured: false, models: [] } } }));
+  page.on('request', req => {
+    if (req.url().includes('/cards/')) answerViewed ||= req.postDataJSON().answer_viewed;
+  });
   await page.route('**/api/custom-exercises**', route => {
     const method = route.request().method();
     if (method === 'POST' || method === 'PUT' || method === 'PATCH') {
@@ -125,8 +113,6 @@ async page => {
   const measures = await controls.locator('.editor-measures').boundingBox();
   const playback = await controls.locator('.editor-playback').boundingBox();
   check(Math.abs(measures.y + measures.height / 2 - playback.y - playback.height / 2) < 2, '桌面编辑工具栏未合并为一行');
-  const nameBorder = await name.evaluate(el => getComputedStyle(el).borderBottomWidth);
-  check(nameBorder === '0px', '名称仍有常驻下划线');
 
   await name.waitFor();
   check(page.url().endsWith('/random/tapping'), '随机编辑离开原页面');

@@ -1,7 +1,7 @@
 // Isolated Vite origin with mocked APIs. Poster pixels must follow route changes.
 async page => {
  const origin=new URL(page.url()).origin;
- await page.route(url=>url.pathname.startsWith('/api/'),route=>route.fulfill({json:route.request().url().includes('sessions')?[]:route.request().url().includes('model-connections')?{provider:'deepseek',deepseek:{configured:true,models:['deepseek-chat']},chatgpt:{configured:false,models:[]}}:{status:'ready'}}));
+ await page.route(url=>url.pathname.startsWith('/api/'),route=>route.fulfill({json:route.request().url().includes('sessions')?[]:route.request().url().includes('model-connections')?{deepseek: { name: 'DeepSeek', auth: 'api_key', configured:true,models:[{id:'deepseek-chat',name:'DeepSeek'}]},chatgpt: { name: 'ChatGPT', auth: 'oauth', configured:false,models:[]}}:{status:'ready'}}));
  await page.setViewportSize({width:1440,height:900});
  const ids=['quarter','triplet'];
  const images=[];

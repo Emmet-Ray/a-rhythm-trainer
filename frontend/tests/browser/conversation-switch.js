@@ -1,5 +1,6 @@
 // 模拟文本/图片模型间切换，逐帧检查列表样式、输入框反馈与正文位置。
 async page => {
+  await page.evaluate(() => localStorage.setItem('rhythm:assistant-model:v1', JSON.stringify({ provider: 'deepseek', model: 'test' })));
   const origin = new URL(page.url()).origin;
   const check = (ok, message) => { if (!ok) throw Error(message); };
   await page.unrouteAll({ behavior: 'ignoreErrors' });
@@ -7,7 +8,7 @@ async page => {
   await page.addInitScript(() => localStorage.setItem('rhythm:assistant:v1:instance', 'a'));
   const selection = { provider: 'deepseek', model: 'test' };
   const sessions = Object.fromEntries(['a', 'b', 'c'].map(id => [id, {
-    id, title: '会话 ' + id, unreadable: false, is_running: false, last_run_status: 'completed', model_selection: id === "b" ? { ...selection, model: "vision" } : selection,
+    id, title: '会话 ' + id, unreadable: false, head_id: 'head', model_selection: id === "b" ? { ...selection, model: "vision" } : selection,
     updated_at: '2026-10-12T00:00:00Z', messages: Array.from({ length: id === 'c' ? 1 : 30 }, (_, i) => ({
       id: id + i, role: i % 2 ? 'assistant' : 'user', parts: [{ type: 'text', text: `${id}-${i} ` + '这是用于检查会话滚动位置的消息。'.repeat(8) }],
     })),
@@ -15,11 +16,10 @@ async page => {
   sessions.b.messages[0].parts.push({ type: 'file', mediaType: 'image/png', url: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=' });
   for (const id of ['a', 'b']) {
     const proposal = { id: 'exercise-' + id, title: '练习 ' + id, description: '', mode: 'tapping', exercise: { timeSignature: { beats: 4, beatType: 4 }, measures: Array.from({length: id === 'a' ? 4 : 8}, () => ({elements:[{kind:'note',noteValue:'whole'}]})) } };
-    sessions[id].card_states = { [proposal.id]: { bpm: 60, answer_viewed: true } };
+    sessions[id].card_states = { [proposal.id]: { answer_viewed: true } };
     sessions[id].messages.at(-1).parts.push({type:'tool-propose_rhythm_exercise',toolCallId:'card-'+id,state:'output-available',input:{},output:{generated_exercise:proposal}}, {type:'text',text: id === 'a' ? '只有一行说明。' : '这段说明需要分成多行展示。'.repeat(9)});
   }
-  await page.route('**/api/model-connections**' , route => route.fulfill({ json: { provider: 'deepseek', deepseek: { configured: true, model: 'test', models: [{ id: 'test', name: 'Text', supports_images: false }, { id: 'vision', name: 'Vision', supports_images: true }] }, chatgpt: { configured: false, models: [] } } }));
-  await page.route('**/api/assistant/status', route => route.fulfill({ json: { status: 'ready', message: '' } }));
+  await page.route('**/api/model-connections**' , route => route.fulfill({ json: { deepseek: { name: 'DeepSeek', auth: 'api_key', configured: true, models: [{ id: 'test', name: 'Text', supports_images: false }, { id: 'vision', name: 'Vision', supports_images: true }] }, chatgpt: { name: 'ChatGPT', auth: 'oauth', configured: false, models: [] } } }));
   let hold = false, receive;
   await page.route('**/api/assistant/sessions**', route => {
     const url = new URL(route.request().url());
@@ -71,7 +71,7 @@ async page => {
     check(Math.abs(pending.top - before.top) < 2, '读取期间移动旧会话位置');
     hold = false; await finish(fail);
     if (fail) {
-      await page.getByRole('alert').waitFor();
+      await page.getByRole('region', { name: '历史对话' }).getByRole('alert').filter({ hasText: '无法打开对话' }).waitFor();
       check(await log.textContent() === before.text, '失败后丢失旧会话');
     } else {
       await log.getByText(new RegExp(`^${id}-${id === 'c' ? 0 : 29} `)).waitFor();

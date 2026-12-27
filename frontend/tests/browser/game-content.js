@@ -5,7 +5,7 @@ async page => {
   page.on('response', response => { if (response.url().includes('/assets/game/') && !response.ok()) missing.push(response.url()); });
   await page.route(url => url.pathname.startsWith('/api/'), route => route.fulfill({ json:
     route.request().url().includes('sessions') ? [] : route.request().url().includes('model-connections') ?
-      { provider: 'deepseek', deepseek: { configured: true, models: ['deepseek-chat'] }, chatgpt: { configured: false, models: [] } } :
+      { deepseek: { name: 'DeepSeek', auth: 'api_key', configured: true, models: [{id:'deepseek-chat',name:'DeepSeek'}] }, chatgpt: { name: 'ChatGPT', auth: 'oauth', configured: false, models: [] } } :
       { status: 'ready', message: '' } }));
   await page.goto(origin + '/game');
   const search = page.getByRole('searchbox', { name: '搜索歌名或作者' });

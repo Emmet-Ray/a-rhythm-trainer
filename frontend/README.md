@@ -16,7 +16,7 @@ npm run dev
 前端统一请求同源 `/api/...`；模型在「设置 → 模型服务」配置。
 ChatGPT 授权回调 `/auth/callback` 也由开发代理转发；自定义前端端口需加入后端允许来源。
 
-代理验证应从前端来源请求 `/api/health`；直接访问后端不能验证代理。配置入口为 [vite.config.ts](vite.config.ts)。
+验证代理时，从前端地址请求 `GET /api/model-connections`，确认返回按服务 ID 分组的 JSON（例如 `deepseek.models`）。此接口只读取本地配置，不会调用模型。配置入口见 [vite.config.ts](vite.config.ts)。
 
 ## Docker 开发模式
 
@@ -91,7 +91,7 @@ npm run preview
 | 击拍尾音重叠、停止与离页清理 | `tap-feedback.js` |
 | 操作／设置布局、听写小节导航与参考答案 | `practice-layout.js` |
 | 编辑保存与生成题目 | `editor-feedback.js`、`edit-generated-exercise.js`、`random-settings.js`、`time-signatures.js` |
-| 图片、流与发送确认 | `assistant-images.js`、`assistant-stream.js`、`assistant-confirmation.js` |
+| 图片、流与发送确认 | `assistant-protocol.js`、`assistant-images.js`、`assistant-stream.js`、`assistant-confirmation.js` |
 | 双球外观切换、刷新恢复与经典回退 | `orbit-balls.js` |
 | 曲目署名与组合筛选、游戏内容加载、关卡固定主题与背景时间线 | `game-content.js`、`rhythm-posters.js` |
 | 静止道路复用、窗口缩放及像素道路随镜头平移时的稳定性 | `orbit-road-motion.js` |
@@ -123,7 +123,13 @@ uv run --locked --no-env-file uvicorn main:app --host 127.0.0.1 --port 8017
 ```
 
 另一个终端在 `frontend/` 执行 `BACKEND_URL=http://127.0.0.1:8017 npm run dev -- --port 5187 --strictPort`，打开该来源后运行相关脚本。
-运行前核对脚本中的页面地址和接口模拟，固定地址须指向测试来源；助手回归需模拟模型连接、会话和消息接口。
+运行前核对脚本中的页面地址和接口模拟，固定地址须指向测试来源。
+
+助手及练习上下文回归统一使用模拟模型专用后端。`assistant-protocol.js` 覆盖真实前后端协议、工具结果、刷新恢复、失败和主动停止。需要真实接口的脚本会先检查 `/api/test/assistant`。在 `backend/` 中用以下命令替代上面的普通后端命令，前端启动方式不变。它自动创建临时数据目录和模拟模型连接，无需配置凭证。
+
+```sh
+uv run --locked --no-env-file uvicorn tests.assistant_browser:create_test_app --factory --host 127.0.0.1 --port 8017
+```
 
 ## 部署
 

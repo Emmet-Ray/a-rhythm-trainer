@@ -23,17 +23,12 @@ export function ExerciseProposalResult({ value, playbackGroup, onPracticeStart, 
   const [answerVisibility, setAnswerVisibility] = useState<boolean | null>(null);
   const answerExpanded = answerVisibility ?? (viewed || !!savedState?.answer_viewed);
   const apply = useApplyAssistantExercise();
-  // 保留旧会话的速度字段以兼容存储；卡片试听统一使用 60 BPM。
-  const bpm = savedState?.bpm ?? 60;
-  const lastState = useRef(JSON.stringify({ bpm: savedState?.bpm ?? 60, answer_viewed: savedState?.answer_viewed ?? false }));
+  const reported = useRef(false);
   useEffect(() => {
-    if (!proposal) return;
-    const next = { bpm, answer_viewed: viewed || !!savedState?.answer_viewed };
-    const serialized = JSON.stringify(next);
-    if (serialized === lastState.current) return;
-    lastState.current = serialized;
-    onStateChange?.(proposal.id, next);
-  }, [proposal, bpm, viewed, savedState?.answer_viewed, onStateChange]);
+    if (!proposal || !onStateChange || !viewed || savedState?.answer_viewed || reported.current) return;
+    reported.current = true;
+    onStateChange(proposal.id, { answer_viewed: true });
+  }, [proposal, viewed, savedState?.answer_viewed, onStateChange]);
   if (!proposal) return <p className="assistant-notice" role="status">这份练习的数据无法显示，请让助手重新生成。</p>;
   return <div className="assistant-exercise-result">
     <ExerciseCard title={proposal.title} exercise={proposal.exercise}

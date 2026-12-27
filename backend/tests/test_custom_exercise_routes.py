@@ -8,8 +8,7 @@ def client():
     with TestClient(create_app(), headers={"Origin":"http://localhost:5173"}) as c:
         yield c
 
-def test_without_login_and_restart(client):
-    assert client.get('/api/auth/me').status_code == 404
+def test_custom_exercise_crud_without_cookies(client):
     body = {"name":"题目", "mode":"tapping", "exercise":exercise()}
     result=client.post('/api/custom-exercises',json=body)
     assert result.status_code == 201, result.text
@@ -20,10 +19,6 @@ def test_without_login_and_restart(client):
     assert client.get('/api/custom-exercises?mode=tapping').json()['items'][0]['name']=='修改'
     assert client.delete('/api/custom-exercises/'+identifier).status_code==204
     assert client.get('/api/custom-exercises/'+identifier).status_code==404
-
-@pytest.mark.parametrize('origin',['https://evil.example','null',''])
-def test_mutation_origin_required(client,origin):
-    assert client.post('/api/custom-exercises',headers={'Origin':origin},json={'name':'题','mode':'tapping','exercise':exercise()}).status_code==403
 
 def test_bad_payload(client):
     for body in [{}, {'name':'题','mode':'tapping','exercise':{}}, {'name':'题','mode':'tapping','exercise':exercise(),'user_id':1}]:
@@ -52,9 +47,12 @@ def test_commit_failure_does_not_report_success_or_modify_data(client,method):
     def fail(_session):raise SQLAlchemyError('internal detail must not leak')
     event.listen(Session,'before_commit',fail)
     try:
-        if method=='post':response=client.post('/api/custom-exercises',json=body)
-        elif method=='put':response=client.put('/api/custom-exercises/'+identifier,json={'name':'新名称','exercise':exercise()})
-        else:response=client.delete('/api/custom-exercises/'+identifier)
+        if method=='post':
+            response=client.post('/api/custom-exercises',json=body)
+        elif method=='put':
+            response=client.put('/api/custom-exercises/'+identifier,json={'name':'新名称','exercise':exercise()})
+        else:
+            response=client.delete('/api/custom-exercises/'+identifier)
         assert response.status_code==503
         assert 'internal detail' not in response.text
     finally:

@@ -42,7 +42,8 @@ flowchart TD
 ```
 
 图中表示主要功能连接。助手卡片可以打开工作区，应用组装层因此允许双向连接；底层节奏、训练和记录保持上述独立边界。
-记录和自定义题库查询使用 TanStack Query；`query/queryClient` 配置应用级缓存，业务模块定义查询身份与写入后的失效范围。同题历史摘要直接读取该缓存，不另存副本。默认读取失败手动重试，窗口重新聚焦时刷新过期查询；记录列表自行更新查询时间范围。加载展示规则见 [DESIGN](../frontend/DESIGN.md#布局与内容稳定)。
+记录、自定义题库、对话列表和模型连接查询使用 TanStack Query。`query/queryClient` 配置应用级缓存，业务模块定义查询身份与写入后的失效范围。同题历史摘要直接读取该缓存，不另存副本。默认读取失败手动重试，窗口重新聚焦时刷新过期查询。记录列表自行更新查询时间范围。加载展示规则见 [DESIGN](../frontend/DESIGN.md#布局与内容稳定)。
+模型设置、助手可用状态和模型选择器共享[连接快照](../frontend/src/api/modelConnections.ts)。目录在连接成功和手动刷新时更新。模型服务不可用时仍可浏览历史和练习卡片，发送须有可用的会话模型。
 `navigation` 的路由预加载允许知道页面和工作区。导入约束由 [validate-module-boundaries.mjs](../frontend/scripts/validate-module-boundaries.mjs) 检查。
 
 ## 状态与生命周期
@@ -59,7 +60,7 @@ flowchart TD
 | 当前页面与子面板上下文 | `AssistantContext` | 按访问隔离，浮层只注册／清理自己的区段 |
 | AI 临时题目与答案曝光 | `GeneratedExerciseStore` | 临时题目随应用生命周期；同一 ID 的答案曝光不可因折叠撤销 |
 
-外观、音色、击拍精度、助手宽度与当前对话 ID 保存在浏览器；题库、记录、对话和模型连接的持久化及备份见 [后端说明](../backend/README.md#数据与备份)。
+外观、音色、击拍精度、助手宽度、新对话模型偏好与当前对话 ID 保存在浏览器；题库、记录、对话和模型连接的持久化及备份见 [后端说明](../backend/README.md#数据与备份)。
 自定义题库的击拍／听写模式共用列表挂载，分页与滚动仍按模式和访问恢复；进入训练或编辑仍按访问重建。
 BPM 和节拍器按访问及设置作用域管理，不保存到题库；随机换题保留同模式的设置，用新 ID 隔离题目、作答、编辑草稿和尝试。练习与编辑共用设置，刷新不恢复运行中的轮次。
 
@@ -152,12 +153,18 @@ BPM、连续小节范围按关卡在浏览会话内保留，目录分类也在�
 | `api/` | 请求校验、资源／事务协调与 HTTP 错误转换；不拼记录查询 SQL |
 | `domain/` | 不依赖 HTTP 或数据库的节奏与记录规则，包括谱面等价比较 |
 | `db/` | 连接、题库与记录存取；`practice_record_queries.py` 集中分页、排序、筛选和统计 |
-| `assistant/sessions.py`、`journal.py` | 会话运行／恢复与检查点协调、JSONL 文件边界 |
-| `assistant/messages.py`、`context.py` | 模型／UI 消息转换与图片校验、助手指令与快照时间语义 |
-| `assistant/connections.py`、`providers/`、`model.py` | 凭证与客户端生命周期、供应商接入、公共模型与错误契约 |
+| `api/assistant.py` | 校验会话版本，确定本轮模型，协调响应流和资源释放 |
+| `api/assistant_ui.py` | 校验本轮 UI 消息，使用 VercelAIAdapter 运行 Agent、转换 SSE 和保存整轮消息。过滤内部推理和敏感错误，将历史中的同轮步骤合为一条回复 |
+| `assistant/sessions/store.py` | SDK 的 SqliteConversationStore 持有正式历史与版本。应用管理会话列表、目录锁、同一会话的发送互斥和详情修改。协议与备份见[后端说明](../backend/README.md#助手会话契约) |
+| `assistant/sessions/messages.py`、`state.py` | 图片校验、已生成练习查询、标题和模型选择等会话详情 |
+| `assistant/agent.py` | 配置共享 Agent、出题工具和运行时限 |
+| `assistant/context.py` | 助手指令、页面快照校验和请求注入，按原始输入顺序区分当前与历史快照 |
+| `assistant/models/` | 凭证与客户端生命周期、供应商接入、历史图片与模型能力检查、跨供应商推理内容过滤、响应完整性检查、公共模型与错误契约 |
 | `assistant/tools/` | 生成练习参数与业务校验；只返回练习，不保存题库 |
 | `migrations/`、`tests/` | 已发布结构演进、临时数据与模拟模型回归 |
 
 数据库写锁覆盖档案查找与尝试写入，创建重试不能覆盖较新结果，删除后的更新返回缺失错误。HTTP 层持有 Session／事务，查询模块隐藏关联与聚合。
 `domain/rhythm.score_identity` 用于谱面等价比较，省略附点与显式零附点等价，不修改传入内容；数据库不另存内容指纹。
-供应商接入不直接读写连接文件或持有会话历史；通用模型与工具循环交给 Pydantic AI，应用只协调业务生命周期。
+[模型服务注册表](../backend/assistant/models/providers/__init__.py) 区分 API Key 服务与 ChatGPT 订阅。[ModelService](../backend/assistant/models/service.py) 负责公开目录、选模和本轮模型创建。[目录校验](../backend/assistant/models/providers/catalog.py) 在写入前检查供应商数据，[存储模块](../backend/assistant/models/storage.py) 原子替换连接文件，拒绝已被更换或移除的连接写回迟到结果。
+[ChatGPT 接入](../backend/assistant/models/providers/chatgpt.py) 使用 Pydantic AI 的 OAuth 流程与 Provider，额外验证签名和账号绑定，通过凭证源保存轮换结果。订阅传输层只适配函数工具的命名空间。登录与目录行为见[后端说明](../backend/README.md#助手会话契约)。
+Pydantic AI 负责协议转换和工具循环。[请求钩子](../backend/assistant/models/requests.py) 将应用注册的服务 ID 写入响应元数据，即使多个服务使用同一种 SDK 适配器，也只会在请求副本中保留当前服务的推理。工具执行前须确认模型明确结束，新协议需要用模拟断流验证结束信号。

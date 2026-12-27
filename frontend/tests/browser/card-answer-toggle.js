@@ -10,9 +10,8 @@ async page => {
       const state = route.request().postDataJSON(); writes.push(state);
       return route.fulfill({ json: state });
     }
-    return route.fulfill({ json: path.endsWith('/status') ? { status: 'ready', message: '' }
-      : path.endsWith('/sessions') ? { sessions: [], total: 0 }
-      : { id: 'toggle', is_running: false, last_run_status: 'completed', messages: [{ id: 'reply', role: 'assistant',
+    return route.fulfill({ json: path.endsWith('/sessions') ? { sessions: [], total: 0 }
+      : { id: 'toggle', head_id: 'head', messages: [{ id: 'reply', role: 'assistant',
         parts: [{ type: 'tool-propose_rhythm_exercise', toolCallId: 'call', state: 'output-available', input: {}, output: { generated_exercise: proposal } }] }] } });
   });
   await page.evaluate(() => localStorage.setItem('rhythm:assistant:v1:instance', 'toggle'));

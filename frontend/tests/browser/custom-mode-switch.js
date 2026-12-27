@@ -4,7 +4,7 @@ async page => {
   const check = (ok, message) => { if (!ok) throw Error(message); };
   await page.unrouteAll({ behavior: 'ignoreErrors' });
   await page.route(url => url.pathname.startsWith('/api/'), route => route.fulfill({ json: { status: 'unavailable' } }));
-  await page.route('**/api/model-connections**', route => route.fulfill({ json: { provider: 'deepseek', deepseek: { configured: false, models: [] }, chatgpt: { configured: false, models: [] } } }));
+  await page.route('**/api/model-connections**', route => route.fulfill({ json: { deepseek: { name: 'DeepSeek', auth: 'api_key', configured: false, models: [] }, chatgpt: { name: 'ChatGPT', auth: 'oauth', configured: false, models: [] } } }));
   let hold = false, receive;
   await page.route('**/api/custom-exercises?*', route => {
     const url = new URL(route.request().url()), mode = url.searchParams.get('mode'), offset = Number(url.searchParams.get('offset'));

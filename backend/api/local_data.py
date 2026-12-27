@@ -7,14 +7,14 @@ from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.orm import Session
 from api.dependencies import DatabaseEngine
-from api.http_policy import LocalApiRoute
+from api.http_policy import OriginCheckedRoute
 from db.practice_records import create_record, write_record_attempt, delete_record_archive, clear_record_archives
 from db.practice_record_queries import (record_totals, list_record_archives, lookup_record_history,
                                        query_record_progress, read_record_archive)
 from db.custom_exercises import custom_exercise_totals, clear_custom_exercises
 
 
-router = APIRouter(prefix="/api/local-data", route_class=LocalApiRoute)
+router = APIRouter(prefix="/api/local-data", route_class=OriginCheckedRoute)
 
 
 class AttemptBody(BaseModel):
@@ -48,7 +48,7 @@ def list_records(engine: DatabaseEngine, mode: Literal["all", "tapping", "dictat
                  after: datetime | None = None, before: datetime | None = None, zone: str = "UTC"):
     try:
         tz = ZoneInfo(zone)
-    except ZoneInfoNotFoundError:
+    except (ZoneInfoNotFoundError, ValueError):
         raise HTTPException(422, "时区无效") from None
     before = before or datetime.now(timezone.utc)
     if before.tzinfo is None or (after is not None and after.tzinfo is None):

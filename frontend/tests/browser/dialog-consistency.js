@@ -5,7 +5,8 @@ async page => {
   await page.unrouteAll({ behavior: 'ignoreErrors' });
   await page.setViewportSize({ width: 1440, height: 900 });
   let removed = 0;
-  const connections = { provider: 'deepseek', deepseek: { configured: true, models: [], model: '' }, chatgpt: { configured: true, account: 'test', models: [], model: '' } };
+  const connections = { deepseek: { name: 'DeepSeek', auth: 'api_key', configured: true, models: [], model: '' },
+    chatgpt: { name: 'ChatGPT', auth: 'oauth', configured: true, account: 'test', models: [], model: '' } };
   await page.route('**/api/model-connections**', route => {
     if (route.request().method() === 'DELETE') {
       removed++;

@@ -1,49 +1,87 @@
-"""模拟调用生成练习工具，验证结果与会话归属，不访问模型服务。"""
+"""通过模拟模型验证出题工具的参数、重试和返回结果。"""
 
 import asyncio
-import json
+from datetime import UTC, datetime
+from uuid import UUID
 
 import pytest
+from pydantic_ai.messages import (
+    ModelResponse,
+    TextPart,
+    ToolCallPart,
+    ToolReturnPart,
+)
+from pydantic_ai.models.function import FunctionModel
 
-from pydantic_ai import ModelRetry
-from assistant.tools import create_tools
+from assistant_fakes import arguments
+from assistant.agent import rhythm_agent
+from assistant.tools.propose_rhythm_exercise import ExerciseProposal, propose_rhythm_exercise
 
 
-def invoke(arguments):
-    return asyncio.run(create_tools()[0].function(**arguments))
+def invoke(*attempts):
+    calls = iter(attempts)
 
+    async def model(messages, info):
+        tool = next(t for t in info.function_tools if t.name == "propose_rhythm_exercise")
+        assert tool.sequential
+        assert set(tool.parameters_json_schema["properties"]) == {
+            "title", "description", "mode", "exercise"
+        }
+        args = next(calls, None)
+        if args is None:
+            return ModelResponse(parts=[TextPart("完成")])
+        return ModelResponse(parts=[ToolCallPart(tool.name, args)])
 
-def arguments():
-    return {"title": "稳定四拍", "description": "全音符练习", "exercise": {
-        "timeSignature": {"beats": 4, "beatType": 4},
-        "measures": [{"elements": [{"kind": "note", "noteValue": "whole"}]}],
-    }}
+    result = asyncio.run(rhythm_agent.run("出题", model=FunctionModel(model)))
+    return [
+        part
+        for message in result.new_messages()
+        for part in message.parts
+        if isinstance(part, ToolReturnPart)
+    ]
 
 
 def test_tool_returns_result_without_session_storage():
-    result = invoke(arguments())
-    saved = result["generated_exercise"]
-    assert saved["title"] == "稳定四拍"
-    assert saved["exercise"] == arguments()["exercise"]
+    before = datetime.now(UTC)
+    (result,) = invoke(arguments())
+    assert result.outcome == "success"
+    saved = result.content["generated_exercise"]
+    identity = UUID(saved["id"])
+    assert identity.version == 4
+    created_at = datetime.fromisoformat(saved["created_at"])
+    assert created_at.tzinfo == UTC
+    assert before <= created_at <= datetime.now(UTC)
+    assert saved == {
+        **arguments(),
+        "mode": "tapping",
+        "id": identity.hex,
+        "created_at": created_at.isoformat(),
+    }
+
+
+def test_each_call_returns_an_independent_exercise():
+    proposal = ExerciseProposal.model_validate(arguments())
+    first = asyncio.run(propose_rhythm_exercise(proposal))["generated_exercise"]
+    second = asyncio.run(propose_rhythm_exercise(proposal))["generated_exercise"]
+    assert first["id"] != second["id"]
+    first["exercise"]["measures"][0]["elements"].clear()
+    assert proposal.exercise == second["exercise"] == arguments()["exercise"]
 
 
 def test_invalid_rhythm_returns_error_and_can_be_corrected():
     bad = arguments()
     bad["exercise"]["measures"][0]["elements"][0]["noteValue"] = "quarter"
-    with pytest.raises(ModelRetry, match="第 1 小节"):
-        invoke(bad)
-    assert invoke(arguments())["generated_exercise"]
-
-
-def test_invalid_metadata_does_not_echo_input():
-    with pytest.raises(ModelRetry) as error:
-        invoke({**arguments(), "title": ["PRIVATE_INPUT"]})
-    assert "PRIVATE_INPUT" not in str(error.value)
+    retry, result = invoke(bad, arguments())
+    assert retry.outcome == "retried"
+    assert "第 1 小节" in retry.model_response_str()
+    assert result.outcome == "success"
+    assert result.content["generated_exercise"]["exercise"] == arguments()["exercise"]
 
 
 def test_programming_error_propagates(monkeypatch):
-    def broken(_):
+    def broken():
         raise RuntimeError("unexpected failure")
-    monkeypatch.setattr("assistant.tools.propose_rhythm_exercise.GeneratedExercise", broken)
-    with pytest.raises(RuntimeError):
+
+    monkeypatch.setattr("assistant.tools.propose_rhythm_exercise.uuid4", broken)
+    with pytest.raises(RuntimeError, match="unexpected failure"):
         invoke(arguments())

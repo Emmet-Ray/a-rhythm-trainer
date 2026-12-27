@@ -1,15 +1,15 @@
 // 独立测试来源执行；会话与模型接口全部模拟，不改日常数据。
 async page => {
+  await page.evaluate(() => localStorage.setItem('rhythm:assistant-model:v1', JSON.stringify({ provider: 'deepseek', model: 'test' })));
   const origin = new URL(page.url()).origin;
   const check = (ok, message) => { if (!ok) throw Error(message); };
   await page.unrouteAll({ behavior: 'ignoreErrors' });
   await page.setViewportSize({ width: 1440, height: 850 });
   await page.addInitScript(() => localStorage.setItem('rhythm:assistant:v1:instance', 'a'));
   const sessions = Object.fromEntries(['a', 'b'].map(id => [id, { id, title: '会话 ' + id, updated_at: '2026-10-12T00:00:00Z',
-    is_running: false, unreadable: false, last_run_status: 'completed', model_selection: { provider: 'deepseek', model: 'test' },
+    unreadable: false, head_id: 'head', model_selection: { provider: 'deepseek', model: 'test' },
     messages: [{ id: id + '-u', role: 'user', parts: [{ type: 'text', text: '你好' }] }] }]));
-  await page.route('**/api/model-connections**', route => route.fulfill({ json: { provider: 'deepseek', deepseek: { configured: true, model: 'test', models: [{ id: 'test', name: 'Test' }] }, chatgpt: { configured: false, models: [] } } }));
-  await page.route('**/api/assistant/status', route => route.fulfill({ json: { status: 'ready', message: '' } }));
+  await page.route('**/api/model-connections**', route => route.fulfill({ json: { deepseek: { name: 'DeepSeek', auth: 'api_key', configured: true, models: [{ id: 'test', name: 'Test' }] }, chatgpt: { name: 'ChatGPT', auth: 'oauth', configured: false, models: [] } } }));
   let failRename = false, failDelete = false, deletes = 0;
   await page.route('**/api/assistant/sessions**', async route => {
     const parts = new URL(route.request().url()).pathname.split('/');
@@ -43,6 +43,8 @@ async page => {
   check(await page.locator('.assistant-history-open').first().isVisible(), '弹窗隐藏了列表标题');
   await input.press('Shift+Tab');
   await page.keyboard.press('Shift+Tab');
+  // 原生 dialog 反向越过首项时，浏览器可能先聚焦地址栏。回到文档后应仍在弹窗内。
+  if (!await page.evaluate(() => document.hasFocus())) await page.keyboard.press('Shift+Tab');
   check(await dialog.evaluate(el => el.contains(document.activeElement)), '焦点逃出弹窗');
   await input.focus();
   await page.waitForTimeout(220); // 等待浮层进入动效完成后检查画面。

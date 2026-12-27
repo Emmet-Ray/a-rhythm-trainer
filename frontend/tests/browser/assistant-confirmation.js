@@ -1,39 +1,36 @@
 // 确认正常回复不读取快照，输入草稿正常清空，会话列表不因忙闲切换重复请求。
 async page => {
+  await page.evaluate(() => localStorage.setItem('rhythm:assistant-model:v1', JSON.stringify({ provider: 'deepseek', model: 'test' })));
   await page.addInitScript(() => {
     const original = window.fetch.bind(window);
     const json = value => new Response(JSON.stringify(value), { headers: { 'Content-Type': 'application/json' } });
-    let sequence = 0;
     window.confirmationRequests = [];
     window.fetch = async (input, options = {}) => {
       const url = String(input);
-      if (url.includes('/api/assistant/status')) return json({ status: 'ready', message: '' });
-      if (url.includes('/api/model-connections')) return json({ provider: 'deepseek', deepseek: { configured: true, model: 'test', models: [{ id: 'test', name: 'Test', supports_images: true }] }, chatgpt: { configured: false, models: [] } });
+      if (url.includes('/api/model-connections')) return json({ deepseek: { name: 'DeepSeek', auth: 'api_key', configured: true, models: [{ id: 'test', name: 'Test', supports_images: true }] }, chatgpt: { name: 'ChatGPT', auth: 'oauth', configured: false, models: [] } });
       if (!url.includes('/api/assistant/sessions')) return original(input, options);
       window.confirmationRequests.push([url, options.method || 'GET']);
       if (url.includes('?offset=')) return json({ sessions: [], total: 0 });
-      if (options.method === 'POST' && url.endsWith('/sessions')) return json({ id: `test-${++sequence}`, messages: [], is_running: false, last_run_status: null, model_selection: { provider: 'deepseek', model: 'test' } });
       if (url.endsWith('/messages')) {
-        const body = JSON.parse(options.body), stamp = new Date().toISOString(), id = 'a-' + body.message_id;
+        const body = JSON.parse(options.body), stamp = new Date().toISOString(), id = 'a-' + body.messages[0].id;
         const events = [
-          { type: 'data-turn-accepted', transient: true, data: { user_id: body.message_id, created_at: stamp, title: body.text, updated_at: stamp } },
           { type: 'start', messageId: id, messageMetadata: { created_at: stamp } },
-          { type: 'start-step' }, { type: 'text-start', id: 't' }, { type: 'text-delta', id: 't', delta: '收到：' + body.text },
+          { type: 'start-step' }, { type: 'text-start', id: 't' }, { type: 'text-delta', id: 't', delta: '收到：' + body.messages[0].parts[0].text },
           { type: 'text-end', id: 't' }, { type: 'finish-step' },
-          { type: 'data-turn-completed', transient: true, data: { user_id: body.message_id, assistant_id: id, title: body.text, updated_at: stamp } }, { type: 'finish' },
+          { type: 'data-conversation-saved', transient: true, data: { conversation_id: body.id, entry_ids: [id] } }, { type: 'finish' },
         ];
         return new Response(new ReadableStream({ start(controller) {
           const emit = event => controller.enqueue(new TextEncoder().encode('data: ' + JSON.stringify(event) + '\n\n'));
           events.slice(0, 2).forEach(emit);
-          window.confirmationText = () => events.slice(2, 5).forEach(emit);
-          window.confirmationFinish = () => { events.slice(5).forEach(emit); controller.close(); };
+          window.confirmationText = () => events.slice(2, 4).forEach(emit);
+          window.confirmationFinish = () => { events.slice(4).forEach(emit); controller.close(); };
         } }), { headers: { 'Content-Type': 'text/event-stream' } });
       }
       throw new Error('Unexpected snapshot request: ' + url);
     };
-    localStorage.clear();
+    localStorage.removeItem('rhythm:assistant:v1:instance');
   });
-  await page.goto('http://127.0.0.1:5173/');
+  await page.goto(new URL('/', page.url()).href);
   const input = page.getByRole('textbox', { name: '向助手提问' });
   await input.waitFor();
   const initialLists = await page.evaluate(() => window.confirmationRequests.filter(([url]) => url.includes('?offset=')).length);
@@ -57,6 +54,6 @@ async page => {
   }
   const requests = await page.evaluate(() => window.confirmationRequests);
   if (requests.some(([url, method]) => method === 'GET' && !url.includes('?offset='))) throw new Error('正常路径读取了快照');
-  if (requests.filter(([url]) => url.includes('?offset=')).length > initialLists) throw new Error('重复刷新会话列表');
+  if (requests.filter(([url]) => url.includes('?offset=')).length !== initialLists + 2) throw new Error('每轮保存后刷新一次摘要');
   return requests;
 }

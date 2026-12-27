@@ -3,7 +3,7 @@ import pytest
 from fastapi.testclient import TestClient
 from main import create_app
 from domain.rhythm import parse_rhythm_exercise, parse_rhythm_elements
-from assistant.tools.propose_rhythm_exercise import GeneratedExercise
+from assistant.tools.propose_rhythm_exercise import ExerciseProposal
 from test_local_data import record
 
 
@@ -16,8 +16,8 @@ def score(beats):
 def test_model_ai_and_draft_capacity(beats):
     content = score(beats)
     assert parse_rhythm_exercise(content) == content
-    proposal = GeneratedExercise({"title": "练习", "description": "节奏训练", "exercise": content})
-    assert proposal.snapshot()["exercise"] == content
+    proposal = ExerciseProposal(title="练习", description="节奏训练", exercise=content)
+    assert proposal.exercise == content
     assert parse_rhythm_elements([], content["timeSignature"]) == ([], 0)
     for count in [beats - 1, beats + 1]:
         invalid = deepcopy(content)

@@ -4,6 +4,11 @@ async page => {
   const origin = new URL(page.url()).origin;
   const name = `实例回归-${Date.now()}`;
   const check = (value, message) => { if (!value) throw Error(message); };
+  const practice = page.getByRole('link', { name: '练习', exact: true });
+  const openRecords = async () => {
+    await practice.click();
+    await page.locator('.practice-hub a[href="/records"]').click();
+  };
   await page.unrouteAll({behavior:"ignoreErrors"});
   await page.goto(`${origin}/custom/tapping/new`);
   await page.getByRole('textbox', {name:'练习名称'}).fill(name);
@@ -33,13 +38,10 @@ async page => {
   await page.locator('.trainer-countdown').waitFor();
   await page.locator('.trainer-countdown').waitFor({state:'detached'});
   await page.getByRole('button',{name:'停止',exact:true}).click();
-  await page.getByRole('link',{name:'练习记录',exact:true}).click();
+  await openRecords();
   await page.getByText(`${name}-修改`,{exact:true}).waitFor();
   await page.reload();
   await page.getByText(`${name}-修改`,{exact:true}).waitFor();
-  await page.goto(`${origin}/settings?category=local-data`);
-  check(await page.getByRole('button',{name:'账号',exact:true}).count()===0,'移除账号分类');
-  check(await page.getByRole('button',{name:/导入/}).count()===0,'移除临时导入入口');
   const id=`听写回归-${Date.now()}`;
   await page.goto(`${origin}/custom/dictation/new`);
   await page.getByRole('textbox',{name:'练习名称'}).fill(id);
@@ -55,7 +57,7 @@ async page => {
   await page.getByRole('button',{name:'停止',exact:true}).click();
   await page.getByRole('button',{name:'全音符',exact:true}).click();
   await page.getByRole('button',{name:'验证当前小节',exact:true}).click();
-  await page.getByRole('link',{name:'练习记录',exact:true}).click();
+  await openRecords();
   await page.getByText(id,{exact:true}).waitFor();
   await page.reload();
   await page.getByText(id,{exact:true}).waitFor();
@@ -121,7 +123,8 @@ async page => {
  await page.unroute('**/api/local-data/records**');
  check(playCount(await readRecords())===beforeLost+1,'响应丢失重试不重复计数');
  let saved=JSON.stringify(await readRecords());
- await page.getByRole('link',{name:'练习记录',exact:true}).click();
+ await practice.click();
+ await page.locator('.practice-hub').waitFor();
  await page.goBack();
  await page.getByRole('button',{name:'播放题目',exact:true}).waitFor();
  check(JSON.stringify(await readRecords())===saved,'重返练习不可重复计数');

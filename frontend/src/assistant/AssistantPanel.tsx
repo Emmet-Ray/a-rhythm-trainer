@@ -24,7 +24,6 @@ import {
   MessageCircle,
   Plus,
   X,
-  RefreshCw,
 } from "lucide-react";
 import { ExerciseProposalResult } from "./tool-results/ExerciseProposalResult";
 import { GeneratedPracticeOverlay } from "../exercise-workspace/GeneratedPracticeOverlay";
@@ -34,14 +33,14 @@ import { PlaybackGroup } from "../practice/PlaybackGroup";
 import { AssistantConversation } from "./conversation";
 import { useAssistantContext } from "./assistantContext";
 import { useAssistantPresentation } from "./useAssistantPresentation";
-import { useAssistantAvailability } from "./useAssistantAvailability";
+import { useModelCatalog } from "./useModelCatalog";
+import { Link } from "react-router";
 import { ConversationHistory } from "./ConversationHistory";
 import type { ModelSelection } from "../api/modelConnections";
 import type { CardState } from "../api/assistant";
 
 export function AssistantPanel({ home = false, onDockChange, available = true }: { home?: boolean; onDockChange?: (docked: boolean) => void; available?: boolean }) {
   const activity = useContext(PracticeActivityContext);
-  const availability = useAssistantAvailability();
   const {
     panel: panelRef,
     launcher: launcherRef,
@@ -49,7 +48,7 @@ export function AssistantPanel({ home = false, onDockChange, available = true }:
     modal,
     open,
     close: closePanel,
-  } = useAssistantPresentation(home, availability.ready && available);
+  } = useAssistantPresentation(home, available);
   useLayoutEffect(() => { onDockChange?.(!home && visible && !modal); }, [home, visible, modal, onDockChange]);
   const [playbackGroup] = useState(() => new PlaybackGroup());
   const [conversation] = useState(() => new AssistantConversation("instance"));
@@ -108,8 +107,8 @@ export function AssistantPanel({ home = false, onDockChange, available = true }:
   }, [historyOpen, closeHistory]);
   const saveCard = useCallback((id: string, value: CardState) => conversation.saveCard(id, value), [conversation]);
   useEffect(() => {
-    if (availability.ready) void conversation.restore();
-  }, [availability.ready, conversation]);
+    void conversation.restore();
+  }, [conversation]);
   const { messages, status } = useChat({ chat: conversation.chat, throttle: 40 });
   const state = useSyncExternalStore(
     conversation.subscribe,
@@ -120,11 +119,6 @@ export function AssistantPanel({ home = false, onDockChange, available = true }:
     const batch = state.acceptedInput?.metadata?.page_context?.state.practice_activity;
     if (batch && typeof batch === "object" && !Array.isArray(batch) && typeof batch.batchId === "string") activity?.acknowledge(batch.batchId);
   }, [activity, state.acceptedInput]);
-  useEffect(() => {
-    if (!state.needsSync || state.busy || state.expired) return;
-    const timer = setTimeout(() => void conversation.sync(), 1500);
-    return () => clearTimeout(timer);
-  }, [conversation, state.needsSync, state.busy, state.expired]);
   const activitySession = useRef<string | null>(null);
   useEffect(() => {
     if (activitySession.current === (state.session?.id ?? null)) return;
@@ -154,8 +148,8 @@ export function AssistantPanel({ home = false, onDockChange, available = true }:
   const generation = useRef(0);
   const scrollPosition = useRef(0);
   const positionedSession = useRef(state.session?.id);
-  const initializing = availability.loading || (availability.ready &&
-    !state.initialized);
+  const catalog = useModelCatalog(state.session, state.draftSelection);
+  const initializing = !state.initialized;
   const started = Boolean(messages.length || state.busy || state.expired);
   const lastMessage = messages.at(-1);
   const waitingForContent = status === "submitted" || (status === "streaming" &&
@@ -233,11 +227,11 @@ export function AssistantPanel({ home = false, onDockChange, available = true }:
     return opened;
   };
   return (
-    <div className="assistant-shell" data-layout={home ? "home" : "sidebar"} data-history-expanded={home && sidebarExpanded && availability.ready && !initializing} data-mobile-history={mobileHistoryOpen}>
-      {home && availability.ready && !initializing && <>
+    <div className="assistant-shell" data-layout={home ? "home" : "sidebar"} data-history-expanded={home && sidebarExpanded && !initializing} data-mobile-history={mobileHistoryOpen}>
+      {home && !initializing && <>
         {mobileHistoryOpen && <button className="assistant-history-backdrop" aria-label="关闭会话列表" onClick={() => setMobileHistoryOpen(false)} />}
         <aside ref={sessionSidebar} role={mobileHistoryOpen ? "dialog" : undefined} aria-modal={mobileHistoryOpen ? true : undefined} aria-label="会话列表" className="assistant-session-sidebar" onKeyDown={event => { if (event.key === "Escape" && !mobileHistoryOpen) { setSidebarExpanded(false); requestAnimationFrame(() => sessionToggle.current?.focus()); } }}>
-          <ConversationHistory onRename={(id, title, signal) => conversation.rename(id, title, signal)} placement="sidebar" currentId={state.session?.id} currentSession={state.session}
+          <ConversationHistory onRename={(id, title, signal) => conversation.rename(id, title, signal)} placement="sidebar" currentId={state.session?.id}
             onNew={() => { newConversation(); setMobileHistoryOpen(false); }} onOpen={openConversation} onDeleted={deleteConversation}
             onClose={() => { setSidebarExpanded(false); setMobileHistoryOpen(false); }} />
         </aside>
@@ -245,7 +239,7 @@ export function AssistantPanel({ home = false, onDockChange, available = true }:
       <button
         ref={launcherRef}
         className="assistant-launcher"
-        hidden={visible || !availability.ready || !available}
+        hidden={visible || !available}
         type="button"
         aria-label="打开 AI 助手"
         aria-expanded={visible}
@@ -264,13 +258,11 @@ export function AssistantPanel({ home = false, onDockChange, available = true }:
         className="assistant-panel"
         hidden={!visible}
         inert={home && mobileHistoryOpen}
-        data-empty={availability.ready && !initializing && !started}
+        data-empty={catalog.ready && !initializing && !started}
         role={modal ? "dialog" : home ? "region" : "complementary"}
         aria-modal={modal ? true : undefined}
-        aria-label={home && (availability.ready || initializing) ? "节奏助手" : undefined}
-        aria-labelledby={
-          availability.ready || initializing ? (home ? undefined : "assistant-title") : "assistant-unavailable-title"
-        }
+        aria-label={home ? "节奏助手" : undefined}
+        aria-labelledby={home ? undefined : "assistant-title"}
         onCancel={(event) => {
           event.preventDefault();
           if (historyOpen) closeHistory(); else close();
@@ -285,22 +277,6 @@ export function AssistantPanel({ home = false, onDockChange, available = true }:
           }
         }}
       >
-        {home && !availability.ready && <title>首页 · 节奏训练</title>}
-        {!availability.ready && !initializing ? (
-          <section
-            className="assistant-unavailable"
-            role={availability.loading ? "status" : "alert"}
-          >
-            <div className="assistant-unavailable-content">
-              {!availability.loading && (
-                <CircleAlert size={32} aria-hidden="true" />
-              )}
-              <h1 id="assistant-unavailable-title">{availability.title}</h1>
-              <p>{availability.message}</p>
-            </div>
-          </section>
-        ) : (
-          <>
             <header className="assistant-heading">
               {home && <button ref={sessionToggle} type="button" aria-expanded={mobileHistoryOpen} aria-controls="assistant-history" className="assistant-session-toggle" aria-label="展开会话列表" onClick={() => { setSidebarExpanded(true); setMobileHistoryOpen(window.matchMedia("(max-width: 1000px)").matches); }}><PanelLeftOpen size={20} aria-hidden="true" /></button>}
               {!home && <h2 id="assistant-title">节奏助手</h2>}
@@ -336,7 +312,7 @@ export function AssistantPanel({ home = false, onDockChange, available = true }:
                 )}
               </div>
             </header>
-            {initializing ? <div className="assistant-initializing" role="status" aria-label="正在加载对话"><div className="assistant-loading-placeholder" aria-hidden="true"><span /><span /><span /></div></div> : <>
+            {initializing || (catalog.loading && !started) ? <div className="assistant-initializing" role="status" aria-label="正在加载对话"><div className="assistant-loading-placeholder" aria-hidden="true"><span /><span /><span /></div></div> : (catalog.ready || started) && (
             <div
               ref={thread}
               className="assistant-messages"
@@ -353,8 +329,8 @@ export function AssistantPanel({ home = false, onDockChange, available = true }:
                 }
               }}
             >
-              {home && !started && <div className="assistant-home-welcome"><h1>今天想练什么节奏？</h1></div>}
-              {!home && !started ? (
+              {home && catalog.ready && !started && <div className="assistant-home-welcome"><h1>今天想练什么节奏？</h1></div>}
+              {!home && catalog.ready && !started ? (
                 <div className="assistant-empty">
                   <MessageCircle size={30} aria-hidden="true" />
                   <h3>从一个节奏问题开始</h3>
@@ -377,8 +353,11 @@ export function AssistantPanel({ home = false, onDockChange, available = true }:
                     if (getToolName(part) !== "propose_rhythm_exercise") return null;
                     if (part.state === "output-available") {
                       const output = part.output as { generated_exercise?: unknown };
+                      // useChat 节流时，被同步移除的卡片仍可能短暂显示。只给已确认的卡片写状态。
+                      const pending = message === lastMessage &&
+                        (state.busy || state.needsSync || conversation.chat.messages.at(-1)?.id !== message.id);
                       return <ExerciseProposalResult key={part.toolCallId}
-                        savedState={state.session?.card_states?.[(output?.generated_exercise as GeneratedExercise)?.id]} onStateChange={saveCard}
+                        savedState={state.session?.card_states?.[(output?.generated_exercise as GeneratedExercise)?.id]} onStateChange={pending ? undefined : saveCard}
                         value={output?.generated_exercise} playbackGroup={playbackGroup} onPracticeStart={setPractice} />;
                     }
                     if (part.state === "input-streaming" || part.state === "input-available")
@@ -401,11 +380,20 @@ export function AssistantPanel({ home = false, onDockChange, available = true }:
 
             </div>
 
-            </>}
-          </>
+            )}
+        {!initializing && !catalog.ready && !catalog.loading && (
+          <section className={started ? "assistant-offline" : "assistant-unavailable"} role="status">
+            <div className={started ? undefined : "assistant-unavailable-content"}>
+              {!started && <><CircleAlert size={32} aria-hidden="true" />
+                <h1>{catalog.data ? "未配置模型服务" : "无法连接助手服务"}</h1></>}
+              {catalog.data
+                ? <p>可查看历史对话。发送前请到 <Link to="/settings?category=models" onClick={home ? undefined : close}>模型服务设置</Link> 配置连接并选择模型。</p>
+                : <p>无法读取模型服务配置。<button onClick={catalog.retry}>重试</button></p>}
+            </div>
+          </section>
         )}
         {/* 配置暂时不可用时只隐藏输入框，保留未发送草稿。 */}
-            <Composer ref={composer} conversation={conversation} ready={availability.ready} visible={visible && availability.ready && !initializing}
+            <Composer ref={composer} conversation={conversation} catalog={catalog} visible={visible && catalog.ready && !initializing}
               welcome={home && !started} streaming={status === "submitted" || status === "streaming"}
               historyHasImages={historyHasImages} onPreview={setExpandedImage} onSend={send}>
               {state.error ? (
@@ -417,16 +405,6 @@ export function AssistantPanel({ home = false, onDockChange, available = true }:
                 <p className="assistant-notice" role="status">
                   {state.notice}
                 </p>
-              ) : null}
-              {state.needsSync && !state.expired ? (
-                <button
-                  type="button"
-                  disabled={state.busy}
-                  onClick={() => void conversation.sync()}
-                >
-                  <RefreshCw size={16} />
-                  同步状态
-                </button>
               ) : null}
               {state.expired && !state.session && <button type="button" disabled={state.busy} onClick={() => void conversation.restore()}>重试恢复</button>}
               {state.expired ? (
