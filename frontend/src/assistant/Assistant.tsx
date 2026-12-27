@@ -1,17 +1,19 @@
 import { useNavigationType } from "react-router";
 import { messageText, useConversationChat } from "./conversations";
 import { ArrowUp, Ear, Hand, Music2, Square } from "lucide-react";
-import { Fragment, useContext, useLayoutEffect, useRef, useState } from "react";
+import { Fragment, lazy, Suspense, useContext, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { conversationPath, VisitsContext } from "../navigation/usePageNavigation";
 import ConversationSidebar from "./ConversationSidebar";
 import { LoadingPlaceholder } from "../ui/LoadingPlaceholder";
 import BrandMark from "../brand/BrandMark";
 import "./Assistant.css";
 
+const AssistantExerciseCard = lazy(() => import("./AssistantExerciseCard"));
+
 const prompts = [
-  { icon: Hand, text: "拍手总是抢拍怎么办？" },
+  { icon: Hand, text: "出一道击拍题" },
   { icon: Music2, text: "切分音怎么数？" },
-  { icon: Ear, text: "怎么练节奏听写？" },
+  { icon: Ear, text: "出一道听写题" },
 ];
 
 interface AssistantProps {
@@ -24,9 +26,12 @@ export default function Assistant({ active, conversationId, onCreated }: Assista
   const visits = useContext(VisitsContext);
   const { chat, history } = useConversationChat(active, conversationId, onCreated);
   const { messages, sendMessage, status, stop } = chat;
+  // 以已保存的消息为准，避免在流中途失败后留下无法恢复的练习入口。
+  const savedIds = useMemo(() => new Set(history.data?.messages.map(message => message.id)), [history.data]);
   const [draft, setDraft] = useState("");
   const input = useRef<HTMLTextAreaElement>(null);
   const log = useRef<HTMLDivElement>(null);
+  const turns = useRef<HTMLDivElement>(null);
   const follow = useRef(true);
   const busy = status === "submitted" || status === "streaming";
   const empty = messages.length === 0;
@@ -42,10 +47,18 @@ export default function Assistant({ active, conversationId, onCreated }: Assista
     if (busy) return visits?.protectConversation(conversationPath(conversationId));
   }, [busy, visits, conversationId]);
 
-  useLayoutEffect(() => { follow.current = true; }, [conversationId]);
   useLayoutEffect(() => {
-    if (log.current && follow.current) log.current.scrollTop = log.current.scrollHeight;
-  }, [active, messages, status]);
+    const viewport = log.current;
+    if (!viewport || !turns.current) return;
+    follow.current = true;
+    // 工具卡片和谱面按需加载，消息流结束后内容还可能变高。
+    const observer = new ResizeObserver(() => {
+      if (follow.current) viewport.scrollTop = viewport.scrollHeight;
+    });
+    observer.observe(turns.current);
+    observer.observe(viewport);
+    return () => observer.disconnect();
+  }, [active, conversationId, empty]);
 
   if (!active) return null;
 
@@ -90,20 +103,32 @@ export default function Assistant({ active, conversationId, onCreated }: Assista
             onScroll={({ currentTarget: el }) => {
               follow.current = el.scrollHeight - el.clientHeight - el.scrollTop < 48;
             }}>
-            {messages.map(message => {
-              const text = messageText(message);
-              const latest = message === messages.at(-1);
-              const notice = message.notice;
-              return <Fragment key={message.id}>
-                {text && <p data-role={message.role} aria-label={message.role === "user" ? "你" : "节奏助手"}>{text}</p>}
-                {notice && <div className="turn-notice">
-                  <span role={!latest || notice.kind === "stopped" ? "status" : "alert"}>{notice.text}</span>
-                  {latest && !busy && notice.kind === "retry" &&
-                    <button type="button" onClick={retryLastQuestion}>重试</button>}
-                </div>}
-              </Fragment>;
-            })}
-            {status === "submitted" && <p role="status">正在回复…</p>}
+            <div ref={turns}>
+              {messages.map(message => {
+                const latest = message === messages.at(-1);
+                const notice = message.notice;
+                return <Fragment key={message.id}>
+                  {message.parts.map((part, index) => {
+                    if (part.type === "text" && part.text) {
+                      return <p key={index} data-role={message.role} aria-label={message.role === "user" ? "你" : "节奏助手"}>{part.text}</p>;
+                    }
+                    if (part.type !== "tool-create_rhythm_exercise" || part.state === "output-error") return null;
+                    if (part.state === "output-available" && savedIds.has(message.id)) {
+                      return <Suspense key={part.toolCallId} fallback={<p role="status">正在加载练习…</p>}>
+                        <AssistantExerciseCard item={part.output} />
+                      </Suspense>;
+                    }
+                    return latest && busy && <p key={part.toolCallId} role="status">正在出题…</p>;
+                  })}
+                  {notice && <div className="turn-notice">
+                    <span role={!latest || notice.kind === "stopped" ? "status" : "alert"}>{notice.text}</span>
+                    {latest && !busy && notice.kind === "retry" &&
+                      <button type="button" onClick={retryLastQuestion}>重试</button>}
+                  </div>}
+                </Fragment>;
+              })}
+              {status === "submitted" && <p role="status">正在回复…</p>}
+            </div>
           </div>
         </>}
         <form className="assistant-composer" onSubmit={event => { event.preventDefault(); send(); }}>

@@ -4,7 +4,7 @@ from copy import deepcopy
 
 import pytest
 
-from domain.rhythm import parse_rhythm_exercise
+from domain.rhythm import parse_rhythm_elements, parse_rhythm_exercise
 
 
 def note(value="quarter", **extra):
@@ -84,3 +84,33 @@ def test_score_identity_normalizes_optional_dots_without_mutating_input():
     changed = deepcopy(original)
     changed["measures"][0]["elements"][0]["kind"] = "rest"
     assert score_identity(changed) != score_identity(original)
+
+
+@pytest.mark.parametrize("field", [
+    {"dots": False}, {"dots": 0.0}, {"dots": "0"}, {"dots": None},
+    {"tieFromPrevious": False}, {"tieFromPrevious": None}, {"tieFromPrevious": 1},
+    {"tieFromPrevious": True, "kind": "rest"},
+])
+def test_draft_and_full_score_reject_invalid_optional_fields(field):
+    content = exercise()
+    event = note("whole", **field)
+    content["measures"].append({"elements": [event]})
+    with pytest.raises(ValueError):
+        parse_rhythm_exercise(content)
+    with pytest.raises(ValueError):
+        parse_rhythm_elements([event], content["timeSignature"])
+
+
+def test_draft_and_full_score_preserve_omitted_and_explicit_fields():
+    content = exercise()
+    events = [note(tieFromPrevious=True), note(dots=0), triplet(), note(kind="rest")]
+    content["measures"].append({"elements": events})
+    assert parse_rhythm_exercise(content) == content
+    assert parse_rhythm_elements(events, content["timeSignature"]) == (events, 96)
+    with pytest.raises(ValueError):
+        parse_rhythm_elements([note(), note(tieFromPrevious=True)], content["timeSignature"])
+
+def test_incomplete_six_eight_feedback_uses_eighth_notes():
+    score = {"timeSignature": {"beats": 6, "beatType": 8}, "measures": [{"elements": [note("half")]}]}
+    with pytest.raises(ValueError, match="第 1 小节.*八分音符.*时值为 4.*容量为 6"):
+        parse_rhythm_exercise(score)

@@ -15,6 +15,7 @@ export type WorkbenchView = {
   title: ReactNode;
   name: string;
   editing: boolean;
+  discard?: () => Promise<boolean>;
   editAction: ReactNode;
   content: ReactNode;
   history: { context: ExerciseContext; exercise: ExerciseDraft["exercise"]; mode: ExerciseDraft["mode"] };
@@ -35,7 +36,7 @@ export function ExerciseWorkbench({ initial, origin, settingsScope, initialEditi
   children: (view: WorkbenchView) => ReactNode;
 }) {
   const scope = `${origin?.source ?? "new"}:${initial.mode}:${origin?.exerciseId ?? "exercise"}`;
-  const [saved, setSaved] = useVisitState<CustomExercise | null>(`workbench:${scope}:saved`, null);
+  const [saved, setSaved, forgetSaved] = useVisitState<CustomExercise | null>(`workbench:${scope}:saved`, null);
   const [editing, setEditing] = useState(initialEditing);
   const [viewed, setViewed] = useVisitState(`workbench:${scope}:viewed`, false);
   const [version, setVersion] = useVisitState(`workbench:${scope}:version`, 0);
@@ -59,12 +60,20 @@ export function ExerciseWorkbench({ initial, origin, settingsScope, initialEditi
         const id = saved?.id ?? (origin?.source === "custom" ? origin.exerciseId : undefined);
         return id ? updateExercise(id, draft) : saveExercise(draft);
       }}
-      onSaved={item => { stop(); setSaved(item); setViewed(true); setVersion(value => value + 1); setEditing(false); }}
+      onSaved={item => {
+        stop();
+        setSaved(item);
+        // 对话里再次打开卡片时，应从原题开始。当前弹窗仍可继续编辑刚保存的副本。
+        if (origin?.source === "ai") forgetSaved(item);
+        setViewed(true);
+        setVersion(value => value + 1);
+        setEditing(false);
+      }}
       onCancel={() => {
         stop();
         if (!saved && onCancelNew) onCancelNew();
         else setEditing(false);
-      }}>{editor => children({ ...view, title: editor.title, editAction: editor.actions, content: editor.content })}</ExerciseEditor>
+      }}>{editor => children({ ...view, title: editor.title, editAction: editor.actions, discard: editor.discard, content: editor.content })}</ExerciseEditor>
       : children({ ...view, content: <PracticeWorkspace exercise={current.exercise} mode={current.mode} exerciseKey={`${context.exerciseId}:${version}`}
         recoveryScope={scope} settingsScope={settingsScope} recordContext={context} answerExposed={viewed || initialEditing}
         onBusyChange={onBusyChange} /> })}

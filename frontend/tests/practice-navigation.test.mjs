@@ -110,17 +110,24 @@ test("预设导航不越过传入主题边界，首尾禁用；单题两侧均�
 test("快捷键避开弹窗、输入控件、组合输入、长按与系统修饰键", () => {
   const previousDocument = globalThis.document;
   const previousElement = globalThis.HTMLElement;
-  let modal = false;
+  const dialogs = [];
   let popover = false;
   class Element { isContentEditable = false; closest() { return null; } }
-  globalThis.document = { querySelector: selector => (modal && selector.includes("dialog:modal")) || (popover && selector.includes(":popover-open")) ? {} : null };
+  globalThis.document = {
+    querySelector: selector => popover && selector.includes(":popover-open") ? {} : null,
+    querySelectorAll: selector => selector === "dialog:modal" ? dialogs : [],
+  };
   globalThis.HTMLElement = Element;
   try {
     assert.equal(canUsePracticeShortcut({}), true);
     for (const flag of ["defaultPrevented", "repeat", "isComposing", "ctrlKey", "metaKey", "shiftKey", "altKey"]) assert.equal(canUsePracticeShortcut({ [flag]: true }), false);
-    modal = true;
+    const practice = new Element();
+    dialogs.push(practice);
     assert.equal(canUsePracticeShortcut({}), false);
-    modal = false;
+    assert.equal(canUsePracticeShortcut({}, practice), true);
+    dialogs.push(new Element());
+    assert.equal(canUsePracticeShortcut({}, practice), false);
+    dialogs.length = 0;
     popover = true;
     assert.equal(canUsePracticeShortcut({}), false);
     popover = false;

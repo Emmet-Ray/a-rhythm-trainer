@@ -22,7 +22,7 @@ const RhythmEditor = editorModule.Component;
  * 返回原记录时恢复草稿，新建访问不复用；保存成功只清除提交版本，失败时保留。
  */
 export default function ExerciseEditor({ initial, allowTimeSignatureChange = false, scope, settingsScope = scope, onSave, onSaved, onCancel, children }: {
-  children: (view: { title: ReactNode; actions: ReactNode; content: ReactNode }) => ReactNode;
+  children: (view: { title: ReactNode; actions: ReactNode; content: ReactNode; discard: () => Promise<boolean> }) => ReactNode;
   initial: ExerciseDraft;
   allowTimeSignatureChange?: boolean;
   scope: string;
@@ -65,7 +65,7 @@ export default function ExerciseEditor({ initial, allowTimeSignatureChange = fal
   const locked = useRef(false);
   const saveGeneration = useRef(0);
   async function discard() {
-    if (locked.current) return false;
+    if (saving) return false;
     if (dirty && !await confirm({ title: "放弃修改", description: "未保存的修改将丢失。", confirmLabel: "放弃", danger: true })) return false;
     forgetDraft(draft);
     // 取消新建可能紧接着离开页面，先解除本草稿的路由保护，避免重复确认。
@@ -232,5 +232,5 @@ export default function ExerciseEditor({ initial, allowTimeSignatureChange = fal
       </PracticeSettings>
     </fieldset>
   </section>;
-  return <><UnsavedChanges dirty={dirty || (saving && !settled)} />{children({ title, actions, content })}</>;
+  return <><UnsavedChanges dirty={dirty || (saving && !settled)} />{children({ title, actions, content, discard })}</>;
 }

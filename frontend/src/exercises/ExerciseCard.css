@@ -1,0 +1,32 @@
+.exercise-card { container-type: inline-size; min-width: 0; padding: 20px; border: 1px solid var(--ds-line); border-radius: 14px; background: var(--ds-surface); }
+.exercise-card h2 { margin: 0; font-size: 18px; line-height: 1.5; overflow-wrap: anywhere; }
+.exercise-card-score { min-width: 0; margin-top: 4px; }
+.exercise-card-score > p { font-size: 13px; color: var(--ds-muted); }
+.exercise-measure-navigation { display: flex; align-items: center; gap: 10px; margin-top: 10px; min-width: 0; }
+.exercise-measure-navigation > span { flex: none; font-size: 13px; color: var(--ds-muted); }
+.exercise-measure-buttons { display: flex; gap: 4px; min-width: 0; padding: 4px; border-radius: 10px; background: var(--ds-subtle); overflow-x: auto; scrollbar-width: thin; }
+.exercise-card .exercise-measure-buttons button { flex: none; min-width: 32px; min-height: 32px; padding: 4px 8px; border: 0; border-radius: 7px; background: transparent; color: var(--ds-muted); box-shadow: none; transform: none; font-size: 14px; font-variant-numeric: tabular-nums; }
+.exercise-card .exercise-measure-buttons button:hover { background: var(--ds-tint); color: var(--ds-primary); }
+.exercise-card .exercise-measure-buttons button[aria-pressed="true"] { background: var(--ds-primary); color: var(--ds-on-primary); font-weight: 600; }
+.exercise-measure-buttons button:focus-visible { outline-offset: -2px; }
+.exercise-card footer { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 12px; }
+.exercise-card .rhythm-playback { min-width: 0; }
+.exercise-card .rhythm-playback-controls, .exercise-card .rhythm-playback-controls > .rhythm-playback-buttons { display: flex; width: auto; }
+.exercise-card footer button, .exercise-card .rhythm-playback .rhythm-playback-buttons button,
+.exercise-card .rhythm-playback .rhythm-playback-buttons button[data-action="stop"]:not(:disabled) {
+  display: inline-flex; align-items: center; gap: 6px; min-height: 40px; min-width: 0; padding: 8px 12px;
+  border: 1px solid var(--ds-line); border-radius: 8px; background: var(--ds-surface); color: var(--ds-ink);
+  font-size: 14px; font-weight: 500; line-height: 1.4; box-shadow: none; transform: none; white-space: nowrap;
+}
+.exercise-card .rhythm-playback .rhythm-playback-buttons button:hover:not(:disabled) { background: var(--ds-subtle); color: var(--ds-primary); }
+.exercise-card footer button svg { width: 16px; height: 16px; flex-shrink: 0; }
+.exercise-card footer .exercise-start { background: var(--ds-primary); border-color: var(--ds-primary); color: var(--ds-on-primary); }
+.exercise-card footer .exercise-start:hover { background: var(--ds-primary-hover); }
+@media (max-width: 600px) {
+  .exercise-card { padding: 16px; }
+}
+@container (max-width: 360px) {
+  .exercise-measure-navigation { gap: 6px; }
+  .exercise-measure-buttons { gap: 2px; }
+  .exercise-card .exercise-measure-buttons button { min-width: 26px; padding-inline: 4px; }
+}

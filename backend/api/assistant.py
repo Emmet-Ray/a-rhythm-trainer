@@ -6,21 +6,15 @@ from typing import Annotated
 from fastapi import APIRouter, Body, Depends, HTTPException, Request
 from pydantic_ai import Agent, Conversation
 from pydantic_ai.conversation_store import ConversationStore
-from pydantic_ai.settings import ModelSettings
 from pydantic_ai.ui.vercel_ai import VercelAIAdapter
 
 from api.conversations import initialize_conversation
 from api.dependencies import get_conversation_store
 from api.http_policy import OriginCheckedRoute
+from assistant import create_rhythm_agent
 
 router = APIRouter(route_class=OriginCheckedRoute)
-_rhythm_agent = Agent(
-    "deepseek:deepseek-flash",
-    defer_model_check=True,
-    # DeepSeek 的 Chat Completions 用 thinking.type 关闭思考，避免产生非文本历史。
-    model_settings=ModelSettings(extra_body={"thinking": {"type": "disabled"}}),
-    instructions="你是节奏训练助手。用简明的纯文本解释节奏，给出可以跟着数拍或拍手的具体例子。",
-)
+_rhythm_agent = create_rhythm_agent()
 
 
 def get_rhythm_agent() -> Agent:

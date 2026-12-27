@@ -1,13 +1,18 @@
-import { useEffect, useEffectEvent } from "react";
+import { createContext, useContext, useEffect, useEffectEvent, type RefObject } from "react";
 
-export function canReceivePracticeKey(): boolean {
-  return !document.querySelector("dialog:modal, .practice-shortcuts-panel:popover-open");
+export const PracticeKeyboardScope = createContext<RefObject<HTMLDialogElement | null> | null>(null);
+
+export function canReceivePracticeKey(scope?: HTMLDialogElement | null): boolean {
+  if (document.querySelector(".practice-shortcuts-panel:popover-open")) return false;
+  const dialogs = document.querySelectorAll("dialog:modal");
+  // 练习弹窗里的快捷键仍然生效，叠加历史或确认对话框后暂停。
+  return scope ? dialogs.length === 1 && dialogs[0] === scope : dialogs.length === 0;
 }
 
 /** 字母快捷键允许从普通按钮触发，但不截获输入、选择控件的字母搜索或其他弹层交互。 */
-export function canUsePracticeShortcut(event: KeyboardEvent): boolean {
+export function canUsePracticeShortcut(event: KeyboardEvent, scope?: HTMLDialogElement | null): boolean {
   return !event.defaultPrevented && !event.repeat && !event.isComposing && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey
-    && canReceivePracticeKey()
+    && canReceivePracticeKey(scope)
     && !(event.target instanceof HTMLElement && (event.target.isContentEditable || event.target.closest("input, textarea, select, [role='textbox'], [role='combobox'], [role='listbox'], [role='menu'], [role='tree'], [role='grid'], [role='slider'], [role='spinbutton']")));
 }
 
@@ -26,8 +31,9 @@ export function practiceShortcutAction(code: string) {
   return (Object.keys(practiceShortcuts) as (keyof typeof practiceShortcuts)[]).find(action => `Key${practiceShortcuts[action].key}` === code);
 }
 export function usePracticeShortcuts(actions: Partial<Record<keyof typeof practiceShortcuts, () => void>>) {
+  const scope = useContext(PracticeKeyboardScope);
   const handleKey = useEffectEvent((event: KeyboardEvent) => {
-      if (!canUsePracticeShortcut(event)) return;
+      if (!canUsePracticeShortcut(event, scope?.current)) return;
       const name = practiceShortcutAction(event.code);
       const action = name ? actions[name] : undefined;
       if (!action) return;

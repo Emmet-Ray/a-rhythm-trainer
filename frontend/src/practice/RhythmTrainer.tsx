@@ -2,7 +2,7 @@ import { getSoundPreferences } from "../settings/soundPreferences";
 import { ActionError } from "../ui/ActionError";
 import { PlaybackContext } from "./PlaybackGroup";
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { canReceivePracticeKey, practiceShortcuts, usePracticeShortcuts } from "./usePracticeShortcuts";
+import { PracticeKeyboardScope, canReceivePracticeKey, practiceShortcuts, usePracticeShortcuts } from "./usePracticeShortcuts";
 import { Hand, LoaderCircle, Play, Square } from "lucide-react";
 import { MetronomePlaybackContext } from "./MetronomePlayback";
 import PracticeFrame from "./PracticeFrame";
@@ -78,6 +78,7 @@ function RhythmTrainer({
   onBusyChange,
   onAttemptStart,
 }: RhythmTrainerProps) {
+  const keyboardScope = useContext(PracticeKeyboardScope);
   const playbackGroup = useContext(PlaybackContext);
   const releasePlaybackRef = useRef<(() => void) | null>(null);
   const stopPlaybackRef = useRef<() => void>(() => {});
@@ -398,7 +399,7 @@ function RhythmTrainer({
 
   useEffect(() => {
     function handleKeyDown(event: KeyboardEvent) {
-      if (!canReceivePracticeKey()) return;
+      if (!canReceivePracticeKey(keyboardScope?.current)) return;
       if (event.code !== "Space" || event.repeat) return;
       // 外层配置控件和按钮保留自己的键盘行为，不把操作控件误记为击拍。
       if (
@@ -457,6 +458,7 @@ function RhythmTrainer({
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [
+    keyboardScope,
     mode,
     timeline,
     targetTapTimeline,

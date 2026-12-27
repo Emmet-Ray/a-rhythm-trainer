@@ -1,4 +1,5 @@
 import { AISDKError, APICallError, DefaultChatTransport, isTextUIPart, validateUIMessages, type UIMessage } from "ai";
+import type { ExerciseDraft } from "../exercises/customExercises";
 import { useChat } from "@ai-sdk/react";
 import { useRef } from "react";
 import { queryOptions, skipToken, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -19,9 +20,12 @@ async function listConversations({ signal }: { signal: AbortSignal }): Promise<C
 
 type SavedTurn = { conversation_id: string; entry_ids: string[] };
 type TurnNotice = { text: string; kind: "stopped" | "retry" | "rejected" | "unconfirmed" };
+export type AssistantExercise = ExerciseDraft & { id: string };
+type ExerciseTool = { input: ExerciseDraft; output: AssistantExercise };
+
 type Message = UIMessage<unknown, {
   "conversation-saved": SavedTurn;
-}> & { notice?: TurnNotice };
+}, { create_rhythm_exercise: ExerciseTool }> & { notice?: TurnNotice };
 type Conversation = { id: string; headId: string; messages: Message[] };
 
 export function messageText(message: Message) {
