@@ -1,21 +1,13 @@
 import { useNavigationType } from "react-router";
 import { messageText, useConversationChat } from "./conversations";
-import { ArrowUp, Check, CircleAlert, Ear, Hand, LoaderCircle, Music2, Square } from "lucide-react";
-import { Fragment, lazy, Suspense, useContext, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { ArrowUp, Ear, Hand, Music2, Square } from "lucide-react";
+import { Fragment, useContext, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { conversationPath, VisitsContext } from "../navigation/usePageNavigation";
+import { MessageParts } from "./MessageParts";
 import ConversationSidebar from "./ConversationSidebar";
 import { LoadingPlaceholder } from "../ui/LoadingPlaceholder";
 import BrandMark from "../brand/BrandMark";
 import "./Assistant.css";
-
-const AssistantExerciseCard = lazy(() => import("./AssistantExerciseCard"));
-
-function ToolStatus({ state, children }: { state: "pending" | "done" | "failed"; children: string }) {
-  const Icon = state === "pending" ? LoaderCircle : state === "done" ? Check : CircleAlert;
-  return <div className="assistant-tool-status" role="status" data-state={state}>
-    <Icon size={16} aria-hidden="true" />{children}
-  </div>;
-}
 
 const prompts = [
   { icon: Hand, text: "出一道击拍题" },
@@ -31,9 +23,8 @@ interface AssistantProps {
 
 export default function Assistant({ active, conversationId, onCreated }: AssistantProps) {
   const visits = useContext(VisitsContext);
-  const { chat, history } = useConversationChat(active, conversationId, onCreated);
-  const { messages, sendMessage, status, stop } = chat;
-  // 以已保存的消息为准，避免在流中途失败后留下无法恢复的练习入口。
+  const { chat, history, sendQuestion, turnSaved } = useConversationChat(active, conversationId, onCreated);
+  const { messages, status, stop } = chat;
   const savedIds = useMemo(() => new Set(history.data?.messages.map(message => message.id)), [history.data]);
   const [draft, setDraft] = useState("");
   const input = useRef<HTMLTextAreaElement>(null);
@@ -72,7 +63,7 @@ export default function Assistant({ active, conversationId, onCreated }: Assista
   function send(text = draft.trim(), messageId?: string) {
     if (!text || busy) return;
     follow.current = true;
-    void sendMessage({ text, messageId }, { body: { pydanticAiEntryId: history.data?.headId } });
+    void sendQuestion(text, messageId);
     if (!messageId) setDraft("");
     input.current?.focus();
   }
@@ -115,28 +106,8 @@ export default function Assistant({ active, conversationId, onCreated }: Assista
                 const latest = message === messages.at(-1);
                 const notice = message.notice;
                 return <Fragment key={message.id}>
-                  {message.parts.map((part, index) => {
-                    if (part.type === "text" && part.text) {
-                      return <p key={index} data-role={message.role} aria-label={message.role === "user" ? "你" : "节奏助手"}>{part.text}</p>;
-                    }
-                    if (part.type === "tool-get_practice_history") {
-                      if (part.state === "output-available") {
-                        return <ToolStatus key={part.toolCallId} state="done">已查询练习记录</ToolStatus>;
-                      }
-                      if (part.state === "output-error") {
-                        return <ToolStatus key={part.toolCallId} state="failed">练习记录查询失败</ToolStatus>;
-                      }
-                      return latest && busy && <ToolStatus key={part.toolCallId} state="pending">正在查询练习记录…</ToolStatus>;
-                    }
-                    // 出题参数校验失败时，模型可以修正重试，跳过未生成卡片的调用。
-                    if (part.type !== "tool-create_rhythm_exercise" || part.state === "output-error") return null;
-                    if (part.state === "output-available" && savedIds.has(message.id)) {
-                      return <Suspense key={part.toolCallId} fallback={<p role="status">正在加载练习…</p>}>
-                        <AssistantExerciseCard item={part.output} />
-                      </Suspense>;
-                    }
-                    return latest && busy && <ToolStatus key={part.toolCallId} state="pending">正在生成练习…</ToolStatus>;
-                  })}
+                  <MessageParts message={message} streaming={latest && busy}
+                    saved={savedIds.has(message.id) || (latest && turnSaved)} />
                   {notice && <div className="turn-notice">
                     <span role={!latest || notice.kind === "stopped" ? "status" : "alert"}>{notice.text}</span>
                     {latest && !busy && notice.kind === "retry" &&

@@ -23,6 +23,7 @@ async page => {
   await button(page, "出一道击拍题").click();
   await input.press("Enter");
   await tapping.locator(".vf-notehead").first().waitFor();
+  await page.waitForURL("**/chat/*");
   const chatUrl = page.url();
   await button(tapping, "跳到小节 2").click();
   check(await button(tapping, "跳到小节 2").getAttribute("aria-pressed") === "true", "预览切换小节");
@@ -100,11 +101,12 @@ async page => {
   await input.fill("先出一道缺拍的题");
   await input.press("Enter");
   await tapping.nth(1).waitFor();
+  await button(page, "发送").waitFor();
   await page.reload();
   await tapping.nth(1).waitFor();
   await analysis.waitFor();
   await queried.waitFor();
-  check(!/正在生成练习|正在查询练习记录|\[REDACTED\]/.test(await log.innerText()), "恢复后只显示完成状态");
+  check(!/正在编写练习|正在调整练习|正在加载练习|正在查询练习记录|\[REDACTED\]/.test(await log.innerText()), "恢复后只显示完成状态");
   check(await tapping.count() === 2 && await dictation.count() === 1, "失败的工具调用不能生成练习卡片");
   await tapping.nth(1).locator(".vf-notehead").first().waitFor();
   await page.waitForFunction(() => {

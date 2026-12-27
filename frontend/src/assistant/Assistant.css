@@ -65,6 +65,16 @@
 .assistant-prompts svg { color: var(--accent); }
 
 .assistant-log .exercise-card { margin-bottom: 20px; }
+.assistant-log .exercise-card-score { min-height: 108px; }
+.assistant-log .exercise-start:disabled { background: var(--ds-disabled); border-color: var(--ds-line); color: var(--ds-muted); }
+.exercise-placeholder .assistant-tool-status { height: 27px; margin: 0; }
+.exercise-placeholder-score { display: grid; align-items: center; height: 162px; }
+.exercise-placeholder-score::before {
+  content: ""; height: 41px; margin: 0 8px;
+  background: repeating-linear-gradient(var(--ds-line) 0 1px, transparent 1px 10px);
+}
+.exercise-placeholder footer span { width: 76px; height: 40px; border-radius: 8px; background: var(--ds-disabled); }
+.exercise-placeholder footer span + span { width: 106px; }
 .assistant-practice { box-sizing: border-box; width: min(1180px, 94vw); max-height: 92dvh; margin: auto; padding: clamp(16px, 3vw, 36px); overscroll-behavior: contain; border: 1px solid var(--ds-line); border-radius: 22px; background: var(--ds-surface); color: var(--ds-ink); }
 .assistant-practice::backdrop { background: var(--ds-modal-backdrop); }
 .assistant-practice .practice-close { order: 1; margin-left: auto; padding: 8px; width: 40px; min-height: 40px; border-radius: 50%; border: none; background: var(--ds-subtle); box-shadow: none; }

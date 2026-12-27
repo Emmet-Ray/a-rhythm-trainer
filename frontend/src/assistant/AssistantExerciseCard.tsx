@@ -8,7 +8,7 @@ import type { AssistantExercise } from "./conversations";
 
 const ExerciseDialog = lazy(() => import("./ExerciseDialog"));
 
-export default memo(function AssistantExerciseCard({ item }: { item: AssistantExercise }) {
+export default memo(function AssistantExerciseCard({ item, saved }: { item: AssistantExercise; saved: boolean }) {
   const playback = useContext(PlaybackContext);
   const [open, setOpen] = useState(false);
   const exercise = useMemo(() => {
@@ -25,7 +25,8 @@ export default memo(function AssistantExerciseCard({ item }: { item: AssistantEx
     <ExerciseCard title={item.name} exercise={exercise} hideScore={dictation} actions={<>
       <RhythmPlayback bpm={60} showStatus={false} timeSignature={exercise.timeSignature}
         options={[{ id: item.id, label: "试听", stopLabel: "停止试听", measures: exercise.measures.map(bar => bar.elements) }]} />
-      <button type="button" className="exercise-start" aria-haspopup="dialog"
+      <button type="button" className="exercise-start" aria-haspopup="dialog" disabled={!saved}
+        title={saved ? undefined : "回复保存后即可开始练习"}
         onClick={() => { playback?.stop(); setOpen(true); }}>
         <Icon size={16} aria-hidden="true" />{dictation ? "开始听写" : "开始击拍"}
       </button>

@@ -1,7 +1,7 @@
 import { AISDKError, APICallError, DefaultChatTransport, isTextUIPart, validateUIMessages, type UIMessage } from "ai";
 import type { ExerciseDraft } from "../exercises/customExercises";
 import { useChat } from "@ai-sdk/react";
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import { queryOptions, skipToken, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 const conversationsUrl = "/api/assistant/conversations";
@@ -26,7 +26,7 @@ export type AssistantExercise = ExerciseDraft & { id: string };
 type ExerciseTool = { input: ExerciseDraft; output: AssistantExercise };
 type PracticeHistoryTool = { input: { exercise_id?: string | null; page?: number }; output: unknown };
 
-type Message = UIMessage<unknown, {
+export type Message = UIMessage<unknown, {
   "conversation-saved": SavedTurn;
 }, { create_rhythm_exercise: ExerciseTool; get_practice_history: PracticeHistoryTool }> & { notice?: TurnNotice };
 type Conversation = { id: string; headId: string; messages: Message[] };
@@ -115,14 +115,19 @@ export function useConversationChat(active: boolean, conversationId: string | un
     staleTime: Infinity,
   });
   const outcome = useRef<{ id: string; headId: string } | TurnNotice | null>(null);
+  const [turnSaved, setTurnSaved] = useState(false);
   const chat = useChat<Message>({
     id: history.data?.id ?? "new",
     messages: history.data?.messages,
     transport,
+    throttle: 50,
     onData(part) {
       if (part.type !== "data-conversation-saved") return;
       const headId = part.data.entry_ids.at(-1);
-      if (headId && part.data.conversation_id) outcome.current = { id: part.data.conversation_id, headId };
+      if (!headId || !part.data.conversation_id) return;
+      outcome.current = { id: part.data.conversation_id, headId };
+      // 确认事件可能先于节流后的消息渲染到达，不能从渲染快照推断回复 ID。
+      setTurnSaved(true);
     },
     onError(error) {
       outcome.current ??= failureNotice(error);
@@ -152,5 +157,9 @@ export function useConversationChat(active: boolean, conversationId: string | un
       }
     },
   });
-  return { chat, history };
+  function sendQuestion(text: string, messageId?: string) {
+    setTurnSaved(false);
+    return chat.sendMessage({ text, messageId }, { body: { pydanticAiEntryId: history.data?.headId } });
+  }
+  return { chat, history, sendQuestion, turnSaved };
 }
