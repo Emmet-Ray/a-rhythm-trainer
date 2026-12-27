@@ -1,12 +1,8 @@
-// Isolated Vite origin, mocked API; real music clock, samples, keyboard/pointer events.
+// Isolated Vite origin; real music clock, samples, keyboard/pointer events.
 async page=>{
   const origin=new URL(page.url()).origin,errors=[];
   const check=(value,message)=>{if(!value)throw Error(message);};
   page.on('pageerror',error=>errors.push(error.message));
-  await page.route(url=>url.pathname.startsWith('/api/'),route=>{
-    const path=new URL(route.request().url()).pathname;
-    return route.fulfill({json:path.includes('sessions')?[]:path.includes('model-connections')?{deepseek: { name: 'DeepSeek', auth: 'api_key', configured:true,models:[{id:'deepseek-chat',name:'DeepSeek'}]},chatgpt: { name: 'ChatGPT', auth: 'oauth', configured:false,models:[]}}:{status:'ready',message:''}});
-  });
   await page.addInitScript(()=>{
     window.earlyContexts=[];window.earlySources=[];window.earlyBoundaries=[];window.earlyNotes=0;
     const Worklet=window.AudioWorkletNode;

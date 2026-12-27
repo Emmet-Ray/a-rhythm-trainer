@@ -98,9 +98,7 @@ def lookup_record_history(session: Session, target: dict) -> dict | None:
     row = find_record(session, target, target["exercise"], target["mode"])
     if row is None:
         return None
-    result = _attempt_page(session, row, 1, 20)
-    result["attemptIds"] = list(session.scalars(select(A.id).where(A.record_id == row.id)))
-    return result
+    return _attempt_page(session, row, 1, 20)
 
 
 def query_record_progress(session: Session, targets: list[dict]) -> list[dict | None]:

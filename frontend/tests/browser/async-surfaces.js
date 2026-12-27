@@ -5,8 +5,6 @@ async page => {
   await page.unrouteAll({ behavior: 'ignoreErrors' });
   await page.setViewportSize({ width: 1600, height: 1000 });
   const errors = []; page.on('pageerror', error => errors.push(error.message));
-  await page.route('**/api/assistant/**', route => route.fulfill({ json: { status: 'unavailable', message: '测试不调用模型' } }));
-  await page.route('**/api/model-connections**', route => route.fulfill({ json: { deepseek: { name: 'DeepSeek', auth: 'api_key', configured: false, models: [] }, chatgpt: { name: 'ChatGPT', auth: 'oauth', configured: false, models: [] } } }));
   let controlled = false, receive, emptyLastPage = false;
   async function answer(route, value) {
     if (!controlled) return route.fulfill({ json: value });

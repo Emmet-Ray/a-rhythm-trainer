@@ -2,7 +2,6 @@ import { PracticeReturn } from "../navigation/PracticeReturn";
 import { useQuery } from "@tanstack/react-query";
 import { practiceProgressOptions, type RecordSummary } from "../practice-records/practiceRecordStorage";
 import { AsyncStatus } from "../ui/AsyncStatus";
-import { useAssistantPageContext } from "../assistant/assistantContext";
 import { Suspense, useEffect, useSyncExternalStore, useLayoutEffect, useRef, type UIEvent } from "react";
 import { presetCatalogStore } from "../exercises/presetCatalogStore";
 import { workspaceModule } from "../exercise-workspace/workspaceModules";
@@ -27,8 +26,6 @@ export default function PresetPracticePage() {
   const { questionId } = useParams();
   const state = useSyncExternalStore(presetCatalogStore.subscribe, presetCatalogStore.getSnapshot, presetCatalogStore.getSnapshot);
   useEffect(() => { void presetCatalogStore.load(); }, []);
-  useAssistantPageContext(state.status !== "ready" ? { page: "preset_catalog", description: "预设题库读取状态。",
-    state: { status: state.status } } : state.catalog.topics.length === 0 ? { page: "preset_catalog", description: "预设题库为空。", state: { status: "ready", topics: [] } } : null);
   if (state.status === "idle" || state.status === "loading") return <LoadingPlaceholder label="正在读取题库…" />;
   if (state.status === "error") return (
     <div className="design-system practice-page">
@@ -73,14 +70,6 @@ function PresetLibrary({ presetTopics }: { presetTopics: PracticeTopic[] }) {
   });
   const topic = topics.find(item => item.id === topicId) ?? topics[0];
   const { questions } = topic;
-  const progressStatus = query.error ? "read-error" : query.data ? "available" : "loading";
-  useAssistantPageContext({ page: "preset_catalog", description: "预设练习目录，仅提供当前分类的前50题，不包含谱面。同题同谱面任一轮击拍通过或听写全部答对即为已通过。",
-    state: { mode: selectedMode, topic: { id: topic.id, title: topic.title },
-      topics: topics.slice(0, 50).map(({ id, title }) => ({ id, title })), totalTopics: topics.length,
-      progressStatus,
-      questions: questions.slice(0, 50).map(question => ({ id: question.id, title: question.title,
-        achievement: progressStatus === "available" ? progress.get(question.id)?.status ?? null : null })),
-      totalQuestions: questions.length, truncated: questions.length > 50 || topics.length > 50 } });
   const [topicScrollRef, onTopicScroll] = useListScroll("preset:topic-scroll", "topics");
   const [questionScrollRef, onQuestionScroll] = useListScroll("preset:question-scroll", `${topic.id}:${selectedMode}`);
 
@@ -203,13 +192,6 @@ function useListScroll(field: string, content: string) {
 
 function PresetExercisePage({ questionId, presetTopics }: { questionId: string; presetTopics: PracticeTopic[] }) {
   const selected = findPresetQuestion(questionId, presetTopics);
-  const questions = selected?.topic.modes.find(group => group.mode === selected.mode)?.questions ?? [];
-  const index = questions.findIndex(question => question.id === questionId);
-  const reference = (question: typeof questions[number] | undefined) => question ? { id: question.id, title: question.title } : null;
-  useAssistantPageContext(selected ? { page: "preset_practice", description: "预设练习题目页，导航范围是同主题、同模式的题组。",
-    state: { mode: selected.mode, topic: { id: selected.topic.id, title: selected.topic.title },
-      question: reference(selected.question), position: index + 1, totalQuestions: questions.length,
-      previous: reference(questions[index - 1]), next: reference(questions[index + 1]) } } : null);
   if (!selected) return <NotFoundPage isQuestion />;
   const modeLabel = practiceModes.find(mode => mode.id === selected.mode)!.label;
 

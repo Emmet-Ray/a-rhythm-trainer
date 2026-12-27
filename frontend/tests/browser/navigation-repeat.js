@@ -8,7 +8,6 @@ async page => {
     requests++;
     const url = new URL(route.request().url());
     let json = { status: 'unavailable' };
-    if (url.pathname.includes('model-connections')) json = { deepseek: { name: 'DeepSeek', auth: 'api_key', configured: false, models: [] }, chatgpt: { name: 'ChatGPT', auth: 'oauth', configured: false, models: [] } };
     if (url.pathname.includes('custom-exercises')) json = { items: [], offset: 0, limit: 50 };
     if (url.pathname.endsWith('/lookup')) json = null;
     if (url.pathname.endsWith('/summary')) json = { recordCount: 0, attemptCount: 0 };

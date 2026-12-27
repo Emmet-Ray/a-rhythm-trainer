@@ -1,7 +1,5 @@
-import os
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
-from pathlib import Path
 
 from fastapi import FastAPI
 from fastapi.exceptions import RequestValidationError
@@ -9,14 +7,10 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 from sqlalchemy.exc import SQLAlchemyError
 
-from api.assistant import router as assistant_router
 from api.custom_exercises import router as custom_exercise_router
 from api.dependencies import AppResources
 from api.http_policy import ApiCacheControlMiddleware
 from api.local_data import router as local_data_router
-from api.model_connections import router as connections_router, callback_router
-from assistant.models import ModelService, ModelConnectionError
-from assistant.sessions import SessionBusy, SessionStorageError, SessionStore
 from db.database import create_database_engine
 from settings import HttpSettings
 
@@ -31,15 +25,6 @@ def create_app(*, resources: AppResources | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
         engine = None
-        sessions_dir = Path(os.getenv("AI_SESSIONS_DIR", "data/assistant-sessions"))
-        connections_file = Path(
-            os.getenv(
-                "AI_CONNECTIONS_FILE",
-                str(sessions_dir.parent / "model-connections.json"),
-            )
-        )
-        app.state.model_service = ModelService(connections_file)
-        app.state.assistant_sessions = SessionStore(sessions_dir)
         try:
             active_resources = resources
             if active_resources is None:
@@ -51,8 +36,6 @@ def create_app(*, resources: AppResources | None = None) -> FastAPI:
             app.state.resources = active_resources
             yield
         finally:
-            app.state.assistant_sessions.close()
-            app.state.assistant_sessions = None
             app.state.resources = None
             if engine is not None:
                 engine.dispose()
@@ -69,21 +52,8 @@ def create_app(*, resources: AppResources | None = None) -> FastAPI:
     async def database_error(_request, _error):
         return JSONResponse({"detail": "数据服务暂不可用，请稍后再试。"}, status_code=503)
 
-    @app.exception_handler(SessionBusy)
-    async def session_busy_error(_request, error):
-        return JSONResponse({"detail": str(error)}, status_code=409)
-
-    @app.exception_handler(SessionStorageError)
-    async def storage_error(_request, error):
-        return JSONResponse({"detail": str(error)}, status_code=503)
-
-    @app.exception_handler(ModelConnectionError)
-    async def connection_error(_request, error):
-        return JSONResponse({"detail": str(error)}, status_code=400)
-
-    for router in (connections_router, assistant_router, custom_exercise_router, local_data_router):
+    for router in (custom_exercise_router, local_data_router):
         app.include_router(router, responses={422: {"model": ErrorResponse}})
-    app.include_router(callback_router)
     return app
 
 

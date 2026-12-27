@@ -1,12 +1,7 @@
-// Run against an isolated Vite origin; all API traffic is mocked.
+// Run against an isolated Vite origin.
 async page => {
   const origin = new URL(page.url()).origin;
   await page.unrouteAll({ behavior: 'ignoreErrors' });
-  await page.route(url => url.pathname.startsWith('/api/'), route => route.fulfill({
-    json: route.request().url().includes('model-connections')
-      ? { deepseek: { name: 'DeepSeek', auth: 'api_key', configured: false, models: [] }, chatgpt: { name: 'ChatGPT', auth: 'oauth', configured: false, models: [] } }
-      : { status: 'unavailable' },
-  }));
   await page.addInitScript(() => {
     if (window.soundContexts) return;
     window.soundContexts = [];

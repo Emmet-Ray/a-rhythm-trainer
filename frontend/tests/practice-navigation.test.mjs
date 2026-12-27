@@ -113,19 +113,13 @@ test("快捷键避开弹窗、输入控件、组合输入、长按与系统修�
   let modal = false;
   let popover = false;
   class Element { isContentEditable = false; closest() { return null; } }
-  globalThis.document = { querySelector: () => popover ? {} : null, querySelectorAll: () => modal ? [modal] : [] };
+  globalThis.document = { querySelector: selector => (modal && selector.includes("dialog:modal")) || (popover && selector.includes(":popover-open")) ? {} : null };
   globalThis.HTMLElement = Element;
   try {
     assert.equal(canUsePracticeShortcut({}), true);
     for (const flag of ["defaultPrevented", "repeat", "isComposing", "ctrlKey", "metaKey", "shiftKey", "altKey"]) assert.equal(canUsePracticeShortcut({ [flag]: true }), false);
     modal = true;
     assert.equal(canUsePracticeShortcut({}), false);
-    const practiceModal = {};
-    modal = practiceModal;
-    const scope = { closest: () => practiceModal };
-    assert.equal(canUsePracticeShortcut({}, scope), true, "上层模态训练允许快捷键");
-    modal = {};
-    assert.equal(canUsePracticeShortcut({}, scope), false, "子弹窗打开时停止训练快捷键");
     modal = false;
     popover = true;
     assert.equal(canUsePracticeShortcut({}), false);
@@ -134,7 +128,7 @@ test("快捷键避开弹窗、输入控件、组合输入、长按与系统修�
     target.isContentEditable = true;
     assert.equal(canUsePracticeShortcut({ target }), false);
     target.isContentEditable = false;
-    for (const selector of [".assistant-shell", "input", "textarea", "select", "[role='combobox']", "[role='listbox']", "[role='menu']"]) {
+    for (const selector of ["input", "textarea", "select", "[role='combobox']", "[role='listbox']", "[role='menu']"]) {
       target.closest = selectors => selectors.split(", ").includes(selector) ? target : null;
       assert.equal(canUsePracticeShortcut({ target }), false, selector);
     }

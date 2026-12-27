@@ -1,13 +1,10 @@
 import { useConfirm } from "../ui/confirmation";
-import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { LoaderCircle, Minus, Plus, Save } from "lucide-react";
 import { ActionError } from "../ui/ActionError";
-import { SuccessToast } from "../ui/SuccessToast";
 import { UnsavedChanges } from "../navigation/UnsavedChanges";
 import { useVisitState } from "../navigation/usePageNavigation";
-import { useAssistantExerciseTarget, useAssistantPageSection } from "../assistant/assistantContext";
-import type { GeneratedExercise } from "../exercises/GeneratedExercise";
 import type { CustomExercise, ExerciseDraft } from "../exercises/customExercises";
 import { getMeasureTicks, parseRhythmExercise, expandRhythmElements, type RhythmElement, type RhythmExercise } from "../rhythm/RhythmModel";
 import { editorModule } from "./workspaceModules";
@@ -24,7 +21,7 @@ const RhythmEditor = editorModule.Component;
  * 小节只从末尾增减，删除有内容的小节需确认；至少保留一节，选择始终在有效范围内。
  * 返回原记录时恢复草稿，新建访问不复用；保存成功只清除提交版本，失败时保留。
  */
-export default function ExerciseEditor({ initial, allowTimeSignatureChange = false, scope, settingsScope = scope, onSave, onSaved, onCancel, registerGuard, children }: {
+export default function ExerciseEditor({ initial, allowTimeSignatureChange = false, scope, settingsScope = scope, onSave, onSaved, onCancel, children }: {
   children: (view: { title: ReactNode; actions: ReactNode; content: ReactNode }) => ReactNode;
   initial: ExerciseDraft;
   allowTimeSignatureChange?: boolean;
@@ -33,7 +30,6 @@ export default function ExerciseEditor({ initial, allowTimeSignatureChange = fal
   onSave: (draft: ExerciseDraft) => Promise<CustomExercise>;
   onSaved: (item: CustomExercise) => void;
   onCancel: () => void;
-  registerGuard: (guard: (() => Promise<boolean>) | null) => void;
 }) {
   const confirm = useConfirm();
   const { mode } = initial;
@@ -55,14 +51,6 @@ export default function ExerciseEditor({ initial, allowTimeSignatureChange = fal
   });
   const [settings, rememberSettings] = useVisitState<PracticeSettingsValue>(`practice:${settingsScope}:settings`, { bpm: 60, metronomeEnabled: true });
   const { name, timeSignature, measures, selectedMeasureIndex } = draft;
-  useAssistantPageSection("editor", {
-    page: "exercise_editor",
-    description: "题目编辑视图，正在编辑未保存草稿；小节可能未填满，selectedMeasureIndex 从 0 开始。",
-    state: { mode, name,
-      timeSignature, canChangeTimeSignature: allowTimeSignatureChange, measure_count: measures.length,
-      measures: measures.map(elements => ({ elements })), selectedMeasureIndex,
-      bpm: settings.bpm, metronomeEnabled: settings.metronomeEnabled },
-  });
   const [settled, setSettled] = useState(false);
   const [savedContent, setSavedContent] = useState(() => ({
     name: initial.name,
@@ -76,19 +64,14 @@ export default function ExerciseEditor({ initial, allowTimeSignatureChange = fal
   const [saving, setSaving] = useState(false);
   const locked = useRef(false);
   const saveGeneration = useRef(0);
-  const discard = useCallback(async () => {
+  async function discard() {
     if (locked.current) return false;
     if (dirty && !await confirm({ title: "放弃修改", description: "未保存的修改将丢失。", confirmLabel: "放弃", danger: true })) return false;
     forgetDraft(draft);
     // 取消新建可能紧接着离开页面，先解除本草稿的路由保护，避免重复确认。
     flushSync(() => setSettled(true));
     return true;
-  }, [dirty, draft, forgetDraft, confirm]);
-  useEffect(() => {
-    registerGuard(discard);
-    return () => registerGuard(null);
-  }, [discard, registerGuard]);
-
+  }
 
   useEffect(() => {
     // 卸载后，旧保存仍可能在服务器完成，但不能再导航或覆盖当前草稿提示。
@@ -96,33 +79,6 @@ export default function ExerciseEditor({ initial, allowTimeSignatureChange = fal
       saveGeneration.current += 1;
     };
   }, []);
-
-  const [assistantApplied, setAssistantApplied] = useState(false);
-  const [assistantRevision, setAssistantRevision] = useState(0);
-  useEffect(() => {
-    if (assistantRevision === 0) return;
-    const timer = window.setTimeout(() => setAssistantApplied(false), 3500);
-    return () => window.clearTimeout(timer);
-  }, [assistantRevision]);
-  const applyAssistantExercise = useCallback(async (proposal: GeneratedExercise) => {
-    if (locked.current) return false;
-    if (proposal.exercise.timeSignature.beats !== timeSignature.beats) {
-      setSaveError("候选练习的拍号与当前编辑拍号不同，请生成相同拍号的练习后再放入。");
-      return false;
-    }
-    if (dirty && !await confirm({ title: "替换练习", description: "当前内容将被替换。", confirmLabel: "替换", danger: true })) return false;
-    setDraft(previous => ({ ...previous, name: proposal.title,
-      measures: structuredClone(proposal.exercise.measures.map(measure => measure.elements)),
-      selectedMeasureIndex: 0 }));
-    setAssistantRevision(value => value + 1);
-    setAssistantApplied(true);
-    setNameError(false);
-    setSettled(false);
-    setSaveError(null);
-    editorRef.current?.clearMessage();
-    return true;
-  }, [dirty, setDraft, timeSignature.beats, confirm]);
-  useAssistantExerciseTarget(saving ? null : applyAssistantExercise);
 
   async function changeTimeSignature(next: RhythmExercise["timeSignature"]) {
     if (locked.current || !allowTimeSignatureChange || next.beats === timeSignature.beats) return;
@@ -132,7 +88,6 @@ export default function ExerciseEditor({ initial, allowTimeSignatureChange = fal
       measures: previous.measures.map(() => []), selectedMeasureIndex: 0 }));
     setCountdown(null);
     setSaveError(null);
-    setAssistantApplied(false);
     editorRef.current?.clearMessage();
   }
 
@@ -257,12 +212,11 @@ export default function ExerciseEditor({ initial, allowTimeSignatureChange = fal
           </div>}
           settingsPanel={settingsPanel}
           toolbar={<div className="editor-playback">
-            <RhythmPlayback key={[bpm, timeSignature.beats, measures.length, assistantRevision].join(":")}
+            <RhythmPlayback key={[bpm, timeSignature.beats, measures.length].join(":")}
               bpm={bpm} metronomeEnabled={metronomeEnabled} timeSignature={timeSignature}
               options={[{ id: "draft", label: "试听", stopLabel: "停止", measures }]}
               onCountInChange={setCountdown} />
           </div>}>
-          {assistantApplied && <SuccessToast key={assistantRevision} message="已放入，可继续编辑" />}
           {saveError && <ActionError message={saveError} onRetry={() => void save()} />}
           <RhythmEditor ref={editorRef} scoreLayout={mode === "tapping" ? "practice" : "draft"}
             showNavigation={false}

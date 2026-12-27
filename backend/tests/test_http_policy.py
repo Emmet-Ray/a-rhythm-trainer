@@ -6,8 +6,6 @@ from main import create_app
 
 
 @pytest.mark.parametrize("path", [
-    "/api/assistant/sessions",
-    "/api/model-connections",
     "/api/custom-exercises?mode=tapping",
     "/api/local-data/records",
 ])
@@ -29,7 +27,7 @@ def test_proxy_origin_allowlist_rejects_malformed_and_forwarded_origins(monkeypa
     monkeypatch.delenv("ALLOWED_ORIGINS", raising=False)
     origin = "https://rhythm.example"
     monkeypatch.setenv("AI_ALLOWED_ORIGINS", f"http://localhost:8080,{origin}")
-    path = "/api/assistant/sessions/p/messages"
+    path = "/api/custom-exercises"
     with TestClient(create_app(), client=("172.18.0.2", 1234)) as client:
         for allowed in ("http://localhost:8080", origin):
             assert client.post(path, headers={"Origin": allowed}).status_code == 422
@@ -46,8 +44,6 @@ def test_proxy_origin_allowlist_rejects_malformed_and_forwarded_origins(monkeypa
 
 
 @pytest.mark.parametrize("method,path", [
-    ("POST", "/api/assistant/sessions/p/messages"),
-    ("PUT", "/api/model-connections/deepseek/key"),
     ("POST", "/api/custom-exercises"),
     ("POST", "/api/local-data/records"),
 ])
@@ -62,8 +58,6 @@ def test_origin_rejected_before_body_parsing(method, path):
 
 
 @pytest.mark.parametrize("method,path,body", [
-    ("POST", "/api/assistant/sessions/p/messages", {"provider": "private-input", "model": "test"}),
-    ("PUT", "/api/model-connections/deepseek/key", {"key": {"value": "private-input"}}),
     ("POST", "/api/custom-exercises", {"name": "private-input"}),
     ("POST", "/api/local-data/records/lookup", {"exerciseId": "private-input"}),
 ])
@@ -74,32 +68,24 @@ def test_request_validation_does_not_echo_input(method, path, body):
         assert response.json() == {"detail": "请求参数格式错误。"}
 
 
-def test_delete_requires_origin_but_authorization_callback_allows_cross_site(configured_assistant):
-    from assistant_fakes import submit
+def test_delete_requires_origin():
     with TestClient(create_app()) as client:
-        path = "/api/assistant/sessions"
-        sid = "demo"
-        assert client.post(path+"/demo/messages",json=submit(sid),headers={"Origin":"http://localhost:5173"}).status_code==200
-        assert client.delete(f"{path}/{sid}").status_code == 403
-        assert client.get(f"{path}/{sid}").status_code == 200
-        cross_site = {"Sec-Fetch-Site": "cross-site"}
-        assert client.get("/auth/callback?state=invalid", headers=cross_site).status_code == 400
+        assert client.delete("/api/custom-exercises/demo").status_code == 403
 
 
-def test_api_cache_policy_applies_to_success_and_errors(configured_assistant):
-    from assistant_fakes import submit
+def test_api_cache_policy_applies_to_success_and_errors():
+    from test_custom_exercises import exercise
+
     with TestClient(create_app(), headers={"Origin": "http://localhost:5173"}) as client:
-        sessions = "/api/assistant/sessions"
-        path=sessions+"/demo"
+        path = "/api/custom-exercises"
+        created = client.post(path, json={"name": "练习", "mode": "tapping", "exercise": exercise()})
         for response, status in [
-            (client.post(path+"/messages",json=submit("demo")),200),
-            (client.get("/api/custom-exercises?mode=tapping"), 200),
-            (client.put("/api/model-connections/deepseek/key", json={"key": ""}), 400),
-            (client.get(sessions, headers={"Origin": "https://example.invalid"}), 403),
+            (created, 201),
+            (client.get(path + "?mode=tapping"), 200),
+            (client.get(path, headers={"Origin": "https://example.invalid"}), 403),
             (client.get("/api/missing"), 404),
-            (client.get(sessions + "?limit=0"), 422),
-            (client.post(path + "/messages", json=submit("demo")), 409),
-            (client.delete(path), 204),
+            (client.get(path + "?mode=tapping&limit=0"), 422),
+            (client.delete(f"{path}/{created.json()['id']}"), 204),
         ]:
             assert response.status_code == status
             assert response.headers.get_list("cache-control") == ["no-store"], response.request.url

@@ -6,7 +6,6 @@ import { Trash2 } from "lucide-react";
 import { ActionError } from "../ui/ActionError";
 import { SuccessToast } from "../ui/SuccessToast";
 import { AsyncStatus } from "../ui/AsyncStatus";
-import { useAssistantPageSection } from "../assistant/assistantContext";
 import {
   clearPracticeRecords,
   recordTotalsOptions,
@@ -85,11 +84,6 @@ function RecordData() {
   const query = useQuery(recordTotalsOptions());
   const data = { count: query.data?.recordCount ?? null, attempts: query.data?.attemptCount ?? 0, error: query.error?.message ?? "" };
   const [notice, setNotice] = useState(0);
-  useAssistantPageSection("localRecords", {
-    status: data.error ? "read-error" : query.isFetching ? "loading" : "ready",
-    recordCount: data.count,
-    attemptCount: data.error || !query.data ? null : data.attempts,
-  });
   const [error, setError] = useState("");
   const [clearing, setClearing] = useState(false);
   const clearingRef = useRef(false);

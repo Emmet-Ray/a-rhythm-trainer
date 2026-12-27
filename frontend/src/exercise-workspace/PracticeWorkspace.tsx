@@ -1,9 +1,5 @@
 import { ActionError } from "../ui/ActionError";
-import { useCallback, useContext, useMemo, useState, type SetStateAction } from "react";
-import { useAssistantPractice } from "../assistant/assistantContext";
-import { PracticeActivityContext } from "../assistant/practiceActivity";
-import { readExerciseHistory } from "../practice-records/practiceRecordStorage";
-import { buildPracticeContextSummary } from "../assistant/practiceContextSummary";
+import { useCallback, useMemo, type SetStateAction } from "react";
 import PracticeSettings, { type PracticeSettingsValue } from "../practice/PracticeSettings";
 import type { RhythmExercise } from "../rhythm/RhythmModel";
 import RhythmTrainer from "../practice/RhythmTrainer";
@@ -21,7 +17,6 @@ type WorkspaceProps = {
   settingsScope?: string;
   recordContext?: ExerciseContext;
   answerExposed?: boolean;
-  onAnswerViewed?: () => void;
   onBusyChange?: (busy: boolean) => void;
 };
 
@@ -43,17 +38,11 @@ function WorkspaceSession({
   settingsScope = recoveryScope,
   recordContext,
   answerExposed = false,
-  onAnswerViewed,
   binding,
 }: WorkspaceProps & { binding: string }) {
-  const [audioBusy, setAudioBusy] = useState(false);
-  const reportBusy = useCallback((busy: boolean) => { setAudioBusy(busy); onBusyChange?.(busy); }, [onBusyChange]);
   const [settings, rememberSettings] = useVisitState<PracticeSettingsValue>(`practice:${settingsScope}:settings`, { bpm: 60, metronomeEnabled: true });
   const [snapshot, setSnapshot] = useVisitState<DictationSnapshot | null>(`practice:${recoveryScope}:dictation`, null);
-  const activity = useContext(PracticeActivityContext);
-  const recorder = usePracticeRecorder({ mode, context: recordContext, exercise, enabled: true,
-    onAttemptChanged: (record, attemptId) => activity?.record(record, attemptId, true),
-    answerExposed, scope: `${recoveryScope}:${binding}` });
+  const recorder = usePracticeRecorder({ mode, context: recordContext, exercise, answerExposed, scope: `${recoveryScope}:${binding}` });
   const empty = useMemo(() => createDictationState(exercise), [exercise]);
   const state = restoreDictation(snapshot, binding, empty);
   const update = useCallback((next: SetStateAction<DictationState>) => {
@@ -62,20 +51,6 @@ function WorkspaceSession({
       return { binding, state: typeof next === "function" ? next(current) : next };
     });
   }, [binding, empty, setSnapshot]);
-  useAssistantPractice(exercise && recordContext ? recordContext.title : null, () => {
-    if (!exercise || !recordContext) return null;
-    const session = recorder.readSession();
-    const viewed = answerExposed || (session?.mode === "dictation" && session.attempts.some(attempt => attempt.viewedAnswer));
-    return {
-      ...buildPracticeContextSummary({ context: recordContext, exercise, mode,
-        answerExposed: viewed, session }, readExerciseHistory(recordContext, exercise, mode)),
-      bpm: settings.bpm,
-      metronomeEnabled: settings.metronomeEnabled,
-      audioBusy,
-      ...(mode === "dictation" ? { currentAnswer: state.answerMeasures,
-        selectedMeasure: state.selectedMeasureIndex + 1, verdicts: state.measureVerdicts } : {}),
-    };
-  });
   return (
     <PracticeSettings layout="sidebar" initialValue={settings} onChange={rememberSettings}>
       {({ bpm, metronomeEnabled }, settingsPanel) => (
@@ -83,8 +58,8 @@ function WorkspaceSession({
           {recorder.error && <ActionError message={recorder.error} onRetry={recorder.retry} />}
           {mode === "dictation" ? (
             // BPM 改变只重建听写内部播放器，保留草稿、验证结果和参考答案状态。
-            <RhythmDictation key={binding} session={{ state, onChange: update }} exercise={exercise} bpm={bpm} metronomeEnabled={metronomeEnabled} onBusyChange={reportBusy} settingsPanel={settingsPanel}
-              onRecord={event => { if (event.type === "view-answer") onAnswerViewed?.(); recorder.dictation(event); }} />
+            <RhythmDictation key={binding} session={{ state, onChange: update }} exercise={exercise} bpm={bpm} metronomeEnabled={metronomeEnabled} onBusyChange={onBusyChange} settingsPanel={settingsPanel}
+              onRecord={recorder.dictation} />
           ) : (
             // 换题重建；调速由训练组件原地停止旧轮次，保留谱面。
             <RhythmTrainer
@@ -93,7 +68,7 @@ function WorkspaceSession({
               bpm={bpm}
               metronomeEnabled={metronomeEnabled}
               settingsPanel={settingsPanel}
-              onBusyChange={reportBusy}
+              onBusyChange={onBusyChange}
               onAttemptStart={recorder.startAttempt}
 
             />

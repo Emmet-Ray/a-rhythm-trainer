@@ -4,7 +4,6 @@ import * as Select from "@radix-ui/react-select";
 import { practiceSounds, metronomeSounds } from "../rhythm/SoundSamples";
 import { prepareTapSound, prepareMetronomeSound, scheduleTapSound, scheduleCountIn } from "../rhythm/RhythmAudio";
 import { PlaybackContext } from "../practice/PlaybackGroup";
-import { useAssistantPageSection } from "../assistant/assistantContext";
 import { DEFAULT_SOUNDS, getSoundPreferences, selectSounds } from "./soundPreferences";
 
 export default function SoundSettings() {
@@ -12,7 +11,6 @@ export default function SoundSettings() {
   const [message, setMessage] = useState("");
   const playback = useContext(PlaybackContext);
   const preview = useRef<{ context: AudioContext; release: () => void } | null>(null);
-  useAssistantPageSection("sound", { practice: preference.practice, metronome: preference.metronome });
   function stop() {
     const active = preview.current;
     preview.current = null;

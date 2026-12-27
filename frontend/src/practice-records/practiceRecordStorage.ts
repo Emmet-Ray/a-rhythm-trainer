@@ -1,14 +1,13 @@
 import { queryOptions } from "@tanstack/react-query";
 import { queryClient } from "../query/queryClient";
 import type { PracticeRecord, ExerciseContext } from "./PracticeRecord";
-import type { PracticeHistory } from "./PracticeHistory";
 import type { RhythmExercise } from "../rhythm/RhythmModel";
 import { parsePracticeRecord } from "./practiceRecordValidation";
 import { recordKey, type RecordFilter, type RecordPeriod } from "./practiceRecords";
 export type RecordSummary = Omit<PracticeRecord, "attempts"> & {
   attemptCount: number; passedCount: number; completedCount: number; independentCount: number; viewedAnswerCount: number;
 };
-export type AttemptPage = { attemptIds?: string[]; record: RecordSummary; attempts: PracticeRecord["attempts"]; page: number; pages: number; total: number; pageSize: number };
+export type AttemptPage = { record: RecordSummary; attempts: PracticeRecord["attempts"]; page: number; pages: number; total: number; pageSize: number };
 export type RecordActivity = { unit: "day" | "month"; points: { date: string; count: number }[] };
 export type RecordList = { records: RecordSummary[]; page: number; pages: number; total: number; pageSize: number;
   activity: RecordActivity;
@@ -87,15 +86,6 @@ export function exerciseHistoryOptions(target: HistoryTarget) {
       return value ? parseAttemptPage(value) : null;
     },
   });
-}
-/** 只读取查询缓存；不发请求，不把未加载或失败当成没有记录。 */
-export function readExerciseHistory(context: ExerciseContext, exercise: RhythmExercise, mode: PracticeRecord["mode"]): PracticeHistory {
-  const state = queryClient.getQueryState<AttemptPage | null>(exerciseHistoryOptions({ ...context, exercise, mode }).queryKey);
-  if (state?.status === "error") return { status: "read-error" };
-  if (state?.data === undefined) return { status: "not-loaded" };
-  const page = state.data;
-  return { status: "available", record: page ? { ...page.record, attempts: page.attempts } as PracticeRecord : undefined,
-    total: page?.total ?? 0, attemptIds: page?.attemptIds ?? [] };
 }
 export function summaryAchievement(record?: RecordSummary | null) {
   if (!record) return "";

@@ -7,7 +7,6 @@ import { Plus, Pencil, Trash2, Play } from "lucide-react";
 import { SuccessToast } from "../ui/SuccessToast";
 import { AsyncStatus } from "../ui/AsyncStatus";
 import { LoadingPlaceholder } from "../ui/LoadingPlaceholder";
-import { useAssistantPageContext } from "../assistant/assistantContext";
 import { useEffect, useRef, useState } from "react";
 import { Link, Navigate, useLocation, useNavigationType, useMatch, useNavigate, useParams } from "react-router";
 import NotFoundPage from "./NotFoundPage";
@@ -98,11 +97,6 @@ function CustomExerciseList({
   const [deleting, setDeleting] = useState<string | null>(null);
   const [mutationMessage, setMutationMessage] = useState<string | null>(null);
   const [mutationError, setMutationError] = useState<string | null>(null);
-  useAssistantPageContext({ page: "custom_library", description: "自定义题目列表，仅有题目摘要，不代表已读取每道题的谱面。列表仅表示已加载的一页。",
-    state: { mode: displayed?.mode ?? mode, requestedMode: mode, source: "instance", status: result.loading ? "loading" : result.error ? "read-error" : "ready",
-      offset: displayedOffset, requestedOffset: offset, loadedCount: result.items.length, totalCount: null,
-      items: result.items.slice(0, 50).map(item => ({ id: item.id, name: item.name, mode: item.mode,
-        measureCount: null })), truncated: result.items.length > 50 } });
   const mutationActive = useRef(false);
   const lifetime = useRef(0);
   // 列表跨模式保留，但删除操作及其反馈仍属于发起操作的模式。
@@ -233,8 +227,6 @@ function CustomExercisePractice({
 }) {
   function readExercise(): { item: CustomExercise | undefined; error: string | null; loading: boolean } { return {item: undefined, error: null, loading: true}; }
   const [result, setResult] = useState(readExercise);
-  useAssistantPageContext(result.loading || result.error || !result.item ? { page: "custom_practice", description: "自定义题目读取状态。",
-    state: { mode, source: "instance", status: result.loading ? "loading" : result.error ? "read-error" : "not-found" } } : null);
   const [revision, setRevision] = useState(0);
   useEffect(() => {
     const controller = new AbortController();

@@ -1,4 +1,3 @@
-// playwright-cli run-code --filename; mock assistant traffic, delay module loading.
 async page => {
   await page.unrouteAll({ behavior: 'ignoreErrors' });
   await page.emulateMedia({ reducedMotion: 'no-preference' });
@@ -17,8 +16,6 @@ async page => {
       return animation;
     };
   });
-  await page.route('**/api/model-connections**', r => r.fulfill({ json: { deepseek: { name: 'DeepSeek', auth: 'api_key', configured: true, models: [{ id: 'test', name: 'Test' }] }, chatgpt: { name: 'ChatGPT', auth: 'oauth', configured: false, models: [] } } }));
-  await page.route('**/api/assistant/sessions**', r => r.fulfill({ json: { sessions: [], total: 0 } }));
   await page.goto(origin + '/settings');
   await page.getByRole('heading', { name: '设置', exact: true }).waitFor();
   const frames = () => page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
@@ -76,13 +73,6 @@ async page => {
   if (await page.evaluate(() => document.activeElement?.id) !== 'main-content') throw new Error('page focus was not restored');
   await page.goBack();
   await entered('/random/dictation');
-  await page.getByRole('button', { name: '打开 AI 助手' }).click();
-  const input = page.getByRole('textbox', { name: '向助手提问' });
-  await input.fill('转场保留草稿');
-  await input.evaluate(e => { window.composerNode = e; });
-  await page.getByRole('link', { name: '节奏助手', exact: true }).click();
-  await page.locator('.assistant-workspace[data-home="true"]').waitFor();
-  if (!await input.evaluate(e => e === window.composerNode) || await input.inputValue() !== '转场保留草稿') throw new Error('route animation remounted assistant');
   await page.getByRole('link', { name: '关于', exact: true }).click();
   await entered('/about');
   await page.getByRole('link', { name: '设置', exact: true }).click();
@@ -96,5 +86,5 @@ async page => {
   if (await page.locator('#main-content').evaluate(e => getComputedStyle(e).opacity) !== '1') throw new Error('page left transparent');
   if (errors.length) throw new Error(errors.join('\n'));
   await page.unrouteAll({ behavior: 'ignoreErrors' });
-  return 'stable cold/warm navigation, history scroll, assistant continuity and reduced motion passed';
+  return 'stable cold/warm navigation, history scroll, and reduced motion passed';
 }

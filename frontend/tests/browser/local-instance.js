@@ -1,4 +1,4 @@
-// 在独立测试后端上运行：会创建题目、记录，不使用真实模型
+// 仅在临时后端运行，会创建和清空练习记录及自定义题目
 async page => {
   page.on('dialog', dialog => { if (dialog.type() === 'beforeunload') void dialog.accept(); });
   const origin = new URL(page.url()).origin;

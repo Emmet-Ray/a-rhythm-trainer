@@ -74,23 +74,21 @@ test('列表查询包含服务端分页与时间筛选，不要求加载全量�
 });
 
 
-test('历史缓存区分未加载、空记录、读取失败与删除后的失效', async t => {
+test('同题历史能区分空记录和读取失败，清空记录后移除缓存', async t => {
   const { queryClient } = await server.ssrLoadModule('/src/query/queryClient.ts');
   const target = { ...context, exercise, mode: 'dictation' };
-  assert.equal(api.readExerciseHistory(context, exercise, 'dictation').status, 'not-loaded');
   let fail = false;
   t.mock.method(globalThis, 'fetch', async () => {
     if (fail) throw Error('offline');
     return Response.json(null);
   });
-  await queryClient.fetchQuery(api.exerciseHistoryOptions(target));
-  assert.deepEqual(api.readExerciseHistory(context, exercise, 'dictation'), { status: 'available', record: undefined, total: 0, attemptIds: [] });
+  const options = api.exerciseHistoryOptions(target);
+  assert.equal(await queryClient.fetchQuery(options), null);
   fail = true;
-  await assert.rejects(queryClient.fetchQuery(api.exerciseHistoryOptions(target)), /offline/);
-  assert.equal(api.readExerciseHistory(context, exercise, 'dictation').status, 'read-error');
+  await assert.rejects(queryClient.fetchQuery(options), /offline/);
   fail = false;
   await api.clearPracticeRecords();
-  assert.equal(api.readExerciseHistory(context, exercise, 'dictation').status, 'not-loaded');
+  assert.equal(queryClient.getQueryState(options.queryKey), undefined);
 });
 
 test('记录摘要共享在途读取，取消查询会传递到 HTTP 请求', async t => {

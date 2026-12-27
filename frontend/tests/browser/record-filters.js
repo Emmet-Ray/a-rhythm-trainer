@@ -1,16 +1,9 @@
-// 使用 tests.assistant_browser 隔离后端和模拟模型。
 async page => {
-  const instance = await page.request.get(new URL('/api/test/assistant', page.url()).href);
-  if (!instance.ok() || !(await instance.json()).isolated) throw Error('需要 tests.assistant_browser 模拟后端');
-  await page.evaluate(() => localStorage.setItem('rhythm:assistant-model:v1', JSON.stringify({ provider: 'deepseek', model: 'test' })));
   const origin = new URL(page.url()).origin;
   const check = (value, message) => { if (!value) throw new Error(message); };
   await page.unrouteAll({ behavior: 'ignoreErrors' });
-  await page.evaluate(() => localStorage.removeItem('rhythm:assistant:v1:instance'));
   await page.setViewportSize({ width: 1600, height: 1000 });
   const errors = []; page.on('pageerror', error => errors.push(error.message));
-  const contexts = [];
-  page.on('request', req => { if (req.url().endsWith('/messages')) contexts.push(req.postDataJSON().messages[0].metadata.page_context); });
   const record = (mode, page = 1) => ({ id: mode + page, source: 'preset', exerciseId: mode, title: (mode === 'tapping' ? '击拍记录' : '听写记录') + page, mode, attemptCount: 10 });
   let controlled = false, receive, requestCount = 0;
   const pending = [];
@@ -73,15 +66,9 @@ async page => {
     return item;
   }
   const tapping = await stable(() => choose(modeButtons, 'tapping'));
-  await page.getByRole('button', { name: '打开 AI 助手', exact: true }).click();
-  await page.getByRole('textbox', { name: '向助手提问' }).fill('当前统计是什么');
-  await Promise.all([page.waitForResponse(r => r.url().endsWith('/messages')), page.getByRole('button', { name: '发送', exact: true }).click()]);
-  const context = contexts.at(-1).state;
-  check(context.status === 'loading' && context.filter.mode === 'all' && context.requestedFilter.mode === 'tapping' && context.overview.count === 123, '助手把旧统计标成新筛选');
   await tapping.finish(); await settled();
   check(await rows.count() === 1 && (await count.textContent()).includes('103'), '击拍统计与列表未同步更新');
   check((await page.locator('.record-activity .recharts-surface').getAttribute('aria-label')).includes('103 次'), '图表没有随模式同步更新');
-  await page.getByRole('button', { name: '收起助手', exact: true }).click();
   const dictation = await stable(() => choose(modeButtons, 'dictation'));
   const all = await stable(() => choose(modeButtons, 'all'));
   await all.finish(); await settled();
@@ -134,5 +121,5 @@ async page => {
   check(await chart.evaluate(el => el === document.activeElement && getComputedStyle(el).outlineStyle !== 'none'), '键盘图表焦点不可见');
   await page.locator('.recharts-tooltip-wrapper').waitFor({state: 'visible'});
   check(errors.length === 0, errors.join('\n'));
-  return '模式／时间筛选与分页不清空旧结果，统计同步替换，乱序响应、助手口径、失败重试和窄屏布局通过';
+  return '模式／时间筛选与分页不清空旧结果，统计同步替换，乱序响应、失败重试和窄屏布局通过';
 }

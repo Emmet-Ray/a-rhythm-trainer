@@ -1,12 +1,8 @@
-// Isolated origin and mocked API; all registered content must load in the real renderer.
+// Isolated origin; all registered content must load in the real renderer.
 async page => {
   const origin = new URL(page.url()).origin, errors = [], missing = [];
   page.on('pageerror', error => errors.push(error.message));
-  page.on('response', response => { if (response.url().includes('/assets/game/') && !response.ok()) missing.push(response.url()); });
-  await page.route(url => url.pathname.startsWith('/api/'), route => route.fulfill({ json:
-    route.request().url().includes('sessions') ? [] : route.request().url().includes('model-connections') ?
-      { deepseek: { name: 'DeepSeek', auth: 'api_key', configured: true, models: [{id:'deepseek-chat',name:'DeepSeek'}] }, chatgpt: { name: 'ChatGPT', auth: 'oauth', configured: false, models: [] } } :
-      { status: 'ready', message: '' } }));
+  page.on('response', response => { if (response.url().includes('/assets/game/') && !response.ok() && response.status() !== 304) missing.push(response.status() + ' ' + response.url()); });
   await page.goto(origin + '/game');
   const search = page.getByRole('searchbox', { name: '搜索歌名或作者' });
   const song = page.getByRole('link', { name: '开始微光', exact: true });

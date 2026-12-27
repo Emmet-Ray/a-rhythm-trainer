@@ -1,25 +1,10 @@
-// 使用 tests.assistant_browser 隔离后端和模拟模型。
 async page => {
-  const instance = await page.request.get(new URL('/api/test/assistant', page.url()).href);
-  if (!instance.ok() || !(await instance.json()).isolated) throw Error('需要 tests.assistant_browser 模拟后端');
-  await page.evaluate(() => localStorage.setItem('rhythm:assistant-model:v1', JSON.stringify({ provider: 'deepseek', model: 'test' })));
   page.on('dialog', dialog => { if (dialog.type() === 'beforeunload') void dialog.accept(); });
   const origin = new URL(page.url()).origin;
   await page.setViewportSize({ width: 1600, height: 1000 });
   const check = (value, message) => { if (!value) throw new Error(message); };
-  const exercise = { timeSignature: { beats: 4, beatType: 4 }, measures: [
-    { elements: [{ kind: 'note', noteValue: 'whole' }] },
-    { elements: [{ kind: 'note', noteValue: 'half' }, { kind: 'rest', noteValue: 'half' }] },
-  ] };
-  const proposal = { title: '待校正的听写', mode: 'dictation', description: '测试', exercise };
-  let saved = null, answerViewed = false, creates = 0, updates = 0, failSave = false;
+  let saved = null, creates = 0, updates = 0, failSave = false;
   const errors = []; page.on('pageerror', error => errors.push(error.message));
-  await page.route('**/api/assistant/sessions/*/messages', route => {
-    return route.continue({ headers: { ...route.request().headers(), 'x-test-exercise': encodeURIComponent(JSON.stringify(proposal)) } });
-  });
-  page.on('request', req => {
-    if (req.url().includes('/cards/')) answerViewed ||= req.postDataJSON().answer_viewed;
-  });
   await page.route('**/api/custom-exercises**', route => {
     const method = route.request().method();
     if (method === 'POST' || method === 'PUT' || method === 'PATCH') {
@@ -32,72 +17,7 @@ async page => {
     if (/\/saved-\d+$/.test(url.pathname)) return route.fulfill({ json: saved });
     return route.fulfill({ json: { items: saved ? [saved] : [], limit: Number(url.searchParams.get('limit')), offset: Number(url.searchParams.get('offset')) } });
   });
-  await page.goto(origin + '/');
-  await page.getByRole('textbox', { name: '向助手提问' }).fill('生成听写');
-  await page.getByRole('button', { name: '发送', exact: true }).click();
-  await page.getByRole('button', { name: '开始听写', exact: true }).click();
-  const overlay = page.locator('.generated-practice-overlay');
-  const originalUrl = page.url();
-  await overlay.getByRole('button', { name: '播放题目', exact: true }).waitFor();
-  const practiceBounds = await overlay.boundingBox();
-  await overlay.locator('.exercise-edit').click();
   const name = page.getByRole('textbox', { name: '练习名称', exact: true });
-  await name.waitFor();
-  check(page.url() === originalUrl && await overlay.isVisible(), 'AI 编辑离开原面板');
-  check(await name.inputValue() === proposal.title, 'AI 题名没有导入');
-  const editorBounds = await overlay.boundingBox();
-  check(['x', 'y', 'width', 'height'].every(key => Math.abs(practiceBounds[key] - editorBounds[key]) < 1), '编辑切换改变面板位置或尺寸');
-  check(await overlay.locator('header').getByRole('textbox', { name: '练习名称' }).isVisible(), '名称未复用题头位置');
-  check(await overlay.locator('.practice-controls .practice-settings').isVisible(), '编辑速度控件未保持在练习控制栏');
-  await page.waitForTimeout(100);
-  check(answerViewed, '编辑未标记已查看答案');
-  await name.fill('未保存草稿');
-  await page.getByRole('button', { name: '关闭练习', exact: true }).click();
-  await page.locator('.app-dialog').getByRole('button', { name: '取消', exact: true }).click();
-  await page.locator('.app-dialog').waitFor({ state: 'detached' });
-  check(await name.inputValue() === '未保存草稿', '取消关闭丢失草稿');
-  await page.getByRole('button', { name: '取消', exact: true }).click();
-  await page.locator('.app-dialog').getByRole('button', { name: '取消', exact: true }).click();
-  await page.locator('.app-dialog').waitFor({ state: 'detached' });
-  check(await name.isVisible(), '取消放弃操作仍退出了编辑');
-  await page.getByRole('button', { name: '取消', exact: true }).click();
-  await page.locator('.app-dialog').getByRole('button', { name: '放弃', exact: true }).click();
-  await page.locator('.app-dialog').waitFor({ state: 'detached' });
-  await overlay.locator('.exercise-edit').click();
-  check(await name.inputValue() === proposal.title, '取消没有恢复原题');
-  await name.fill('校正后保存');
-  await page.getByRole('button', { name: '清空当前小节', exact: true }).click();
-  await page.getByRole('button', { name: '二分音符', exact: true }).click();
-  await page.getByRole('button', { name: '二分音符', exact: true }).click();
-  const editedExercise = structuredClone(exercise);
-  editedExercise.measures[0].elements = [{ kind: 'note', noteValue: 'half' }, { kind: 'note', noteValue: 'half' }];
-  failSave = true;
-  await page.getByRole('button', { name: '保存练习', exact: true }).click();
-  await page.getByRole('alert').filter({ hasText: '暂不可用' }).waitFor();
-  check(await name.inputValue() === '校正后保存', '保存失败丢失草稿');
-  failSave = false;
-  await page.getByRole('button', { name: '保存练习', exact: true }).click();
-  await overlay.getByRole('heading', { name: '校正后保存', exact: true }).waitFor();
-  await overlay.locator('.exercise-edit').waitFor();
-  check(page.url() === originalUrl, '保存后发生跳转');
-  check(JSON.stringify(saved.exercise) === JSON.stringify(editedExercise) && saved.mode === 'dictation', '保存改变导入节奏或模式');
-  check(creates === 1, '没有新建副本');
-  await overlay.locator('.exercise-edit').click();
-  await name.fill('再次修改');
-  await page.getByRole('button', { name: '保存练习', exact: true }).click();
-  await overlay.getByRole('heading', { name: '再次修改', exact: true }).waitFor();
-  check(creates === 1 && updates === 1, '重复编辑没有更新同一副本');
-  await page.getByRole('button', { name: '关闭练习', exact: true }).click();
-  await overlay.waitFor({ state: 'detached' });
-  // 卡片只提供练习入口，编辑保留在练习面板内。
-  check(await page.locator('.assistant-exercise-result').getByRole('button', { name: '编辑', exact: true }).count() === 0, 'AI 卡片仍显示编辑按钮');
-  await page.getByRole('button', { name: '开始听写', exact: true }).click();
-  await overlay.locator('.exercise-edit').click();
-  await name.waitFor();
-  check(page.url() === originalUrl && await name.inputValue() === '再次修改', '重新进入练习编辑未恢复已保存版本');
-  await page.getByRole('button', { name: '取消', exact: true }).click();
-  await page.getByRole('button', { name: '关闭练习', exact: true }).click();
-  await overlay.waitFor({ state: 'detached' });
   await page.goto(origin + '/random/tapping');
   const workspace = page.locator('.random-page');
   const note = workspace.locator('.rhythm-score .vf-notehead').first();
@@ -117,9 +37,14 @@ async page => {
   await name.waitFor();
   check(page.url().endsWith('/random/tapping'), '随机编辑离开原页面');
   await name.fill('随机题副本');
+  failSave = true;
+  await page.getByRole('button', { name: '保存练习', exact: true }).click();
+  await page.getByRole('alert').filter({ hasText: '暂不可用' }).waitFor();
+  check(await name.inputValue() === '随机题副本', '保存失败丢失草稿');
+  failSave = false;
   await page.getByRole('button', { name: '保存练习', exact: true }).click();
   await page.getByRole('heading', { name: '随机题副本', exact: true }).waitFor();
-  check(saved.exercise.measures.length > 0 && saved.mode === 'tapping' && creates === 2, '随机题保存错误');
+  check(saved.exercise.measures.length > 0 && saved.mode === 'tapping' && creates === 1, '随机题保存错误');
   await page.getByRole('button', { name: '换一题', exact: true }).click();
   await page.getByRole('heading', { name: '随机练习', exact: true }).waitFor();
   await page.goto(`${origin}/custom/tapping/${saved.id}`);
@@ -128,27 +53,13 @@ async page => {
   await name.fill('自定义修改');
   await page.getByRole('button', { name: '保存练习', exact: true }).click();
   await page.getByRole('heading', { name: '自定义修改', exact: true }).waitFor();
-  check(page.url() === customUrl && creates === 2 && updates === 2, '自定义编辑未原地更新');
-  check(proposal.exercise.measures[0].elements[0].noteValue === 'whole', '编辑污染原始 AI 题目');
+  check(page.url() === customUrl && creates === 1 && updates === 1, '自定义编辑未原地更新');
   await page.locator('.custom-detail .exercise-edit').click();
   await name.waitFor();
   await name.fill('背景草稿');
-  await page.getByRole('button', { name: '打开 AI 助手', exact: true }).click();
-  await page.getByRole('button', { name: '开始听写', exact: true }).click();
-  await overlay.locator('.exercise-edit').click();
-  await overlay.getByRole('textbox', { name: '练习名称', exact: true }).fill('面板草稿');
-  await page.getByRole('button', { name: '关闭练习', exact: true }).click();
-  await page.locator('.app-dialog').getByRole('button', { name: '取消', exact: true }).click();
-  await page.locator('.app-dialog').waitFor({ state: 'detached' });
-  check(await overlay.isVisible(), '面板草稿没有关闭保护');
-  await page.getByRole('button', { name: '关闭练习', exact: true }).click();
-  await page.locator('.app-dialog').getByRole('button', { name: '放弃', exact: true }).click();
-  await page.locator('.app-dialog').waitFor({ state: 'detached' });
-  await overlay.waitFor({ state: 'detached' });
-  await page.getByRole('button', { name: '收起助手', exact: true }).click();
   await page.getByRole('link', { name: '题目列表', exact: true }).click();
   await page.getByRole('dialog', { name: '离开编辑页', exact: true }).getByRole('button', { name: '取消', exact: true }).click();
-  check(await name.inputValue() === '背景草稿', '面板关闭清除了背景草稿保护');
+  check(await name.inputValue() === '背景草稿', '取消离开后丢失草稿');
   await page.getByRole('link', { name: '题目列表', exact: true }).click();
   await page.locator('.app-dialog').getByRole('button', { name: '离开', exact: true }).click();
   await page.locator('.app-dialog').waitFor({ state: 'detached' });
@@ -159,7 +70,7 @@ async page => {
   await page.getByRole('button', { name: '全音符', exact: true }).click();
   await page.getByRole('button', { name: '保存练习', exact: true }).click();
   await page.locator('.custom-create .exercise-edit').waitFor();
-  check(page.url().endsWith('/custom/tapping/new') && creates === 3, '新建未原地切换练习');
+  check(page.url().endsWith('/custom/tapping/new') && creates === 2, '新建未原地切换练习');
   await page.goto(origin + '/custom/tapping/new');
   await name.fill('取消的新建题');
   await page.getByRole('button', { name: '取消', exact: true }).click();
@@ -168,5 +79,5 @@ async page => {
   await page.getByRole('heading', { name: '自定义练习', exact: true }).waitFor();
   check(await page.locator('.app-dialog').count() === 0, '取消新建出现重复确认');
   check(!errors.length, errors.join('\n'));
-  return 'AI 面板／卡片、随机、自定义原地编辑、取消、失败重试、另存及重复更新通过';
+  return '随机、自定义原地编辑、取消、失败重试、另存及更新通过';
 }

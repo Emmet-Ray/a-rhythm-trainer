@@ -1,4 +1,4 @@
-// Run on an isolated Vite origin. API mocked; real audio and Phaser rendering.
+// Run on an isolated Vite origin. Real audio and Phaser rendering.
 async page => {
   const origin = new URL(page.url()).origin;
   const check = (value, message) => { if (!value) throw new Error(message); };
@@ -60,13 +60,6 @@ async page => {
   };
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
-  await page.route(url => url.pathname.startsWith('/api/'), route => {
-    const path = new URL(route.request().url()).pathname;
-    let json = { status: 'ready', message: '' };
-    if (path.includes('model-connections')) json = { deepseek: { name: 'DeepSeek', auth: 'api_key', configured: true, models: [{id:'deepseek-chat',name:'DeepSeek'}] }, chatgpt: { name: 'ChatGPT', auth: 'oauth', configured: false, models: [] } };
-    if (path.includes('sessions')) json = [];
-    return route.fulfill({json});
-  });
   await page.addInitScript(() => {
     if (window.orbitContexts) return;
     window.orbitContexts = []; window.orbitSources = []; window.orbitBoundaries = [];
@@ -117,7 +110,6 @@ async page => {
   check(await page.getByRole('link', {name:'节奏游戏',exact:true}).getAttribute('aria-current') === 'location', 'game nav not selected in challenge');
   await ready();
   check(await page.locator('.orbit-canvas canvas').count() === 1, 'missing Phaser canvas');
-  check(!await page.getByRole('button', {name:'打开 AI 助手', exact:true}).isVisible(), 'assistant obscures game');
   await selectRange(1, 4, 16);
   await page.screenshot({path:'output/playwright/orbit-ready.png'});
   await page.keyboard.press('Tab');

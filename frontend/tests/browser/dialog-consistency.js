@@ -1,38 +1,9 @@
-// 独立测试后端；只模拟模型配置，验证共享弹窗与嵌套确认。
 async page => {
   const origin = new URL(page.url()).origin;
   const check = (value, message) => { if (!value) throw Error(message); };
   await page.unrouteAll({ behavior: 'ignoreErrors' });
   await page.setViewportSize({ width: 1440, height: 900 });
-  let removed = 0;
-  const connections = { deepseek: { name: 'DeepSeek', auth: 'api_key', configured: true, models: [], model: '' },
-    chatgpt: { name: 'ChatGPT', auth: 'oauth', configured: true, account: 'test', models: [], model: '' } };
-  await page.route('**/api/model-connections**', route => {
-    if (route.request().method() === 'DELETE') {
-      removed++;
-      if (route.request().url().endsWith('/deepseek/key')) connections.deepseek.configured = false;
-      else { connections.chatgpt.configured = false; return route.fulfill({ json: { connections, message: '授权已移除' } }); }
-    }
-    return route.fulfill({ json: connections });
-  });
-  await page.goto(origin + '/settings?category=models');
   const dialog = title => page.getByRole('dialog', { name: title, exact: true });
-  for (const [provider, action] of [['DeepSeek', '移除 API Key'], ['ChatGPT', '移除授权']]) {
-    await page.getByRole('button', { name: '管理 ' + provider, exact: true }).click();
-    await dialog(provider).getByRole('button', { name: action, exact: true }).click();
-    const confirmation = dialog(provider === 'DeepSeek' ? '移除 API Key' : '移除 ChatGPT 授权');
-    check(await confirmation.evaluate(el => el.matches(':modal')), '确认未处于顶层');
-    check(await page.evaluate(() => document.body.style.overflow === 'hidden'), '嵌套弹窗未锁滚动');
-    await page.keyboard.press('Escape');
-    await confirmation.waitFor({ state: 'detached' });
-    check(await dialog(provider).isVisible(), 'Esc 关闭了外层');
-    check(await page.evaluate(() => document.body.style.overflow === 'hidden'), '内层关闭提前释放滚动锁');
-    check(removed === (provider === 'DeepSeek' ? 0 : 1), '取消执行了移除');
-    await dialog(provider).getByRole('button', { name: action, exact: true }).click();
-    await confirmation.getByRole('button', { name: '移除', exact: true }).click();
-    await dialog(provider).waitFor({ state: 'detached' });
-    check(await page.evaluate(() => document.body.style.overflow !== 'hidden'), '退出后残留滚动锁');
-  }
   await page.goto(origin + '/custom/tapping/new');
   await page.getByRole('textbox', { name: '练习名称', exact: true }).fill('草稿');
   await page.getByRole('button', { name: '跳到小节 2', exact: true }).click();
@@ -60,5 +31,5 @@ async page => {
   await dialog('放弃修改').getByRole('button', { name: '放弃', exact: true }).click();
   await page.getByRole('heading', { name: '自定义练习', exact: true }).waitFor();
   check(await page.locator('.app-dialog').count() === 0, '取消新建重复确认');
-  return '嵌套确认、模型移除、滚动锁、删除小节、未保存离开与窄屏通过';
+  return '删除小节、未保存离开与窄屏通过';
 }

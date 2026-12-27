@@ -126,7 +126,7 @@
   .orbit-level-meta > .orbit-level-model { flex-basis: 100%; }
   .orbit-level-model > [aria-hidden] { display: none; }
 }
-/* Reading order stays row-major, including when the assistant narrows the page. */
+/* Reading order stays row-major, including on narrow screens. */
 .orbit-level-group--rhythm .orbit-level-list { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px; }
 .orbit-level-group--rhythm .orbit-level-link { container: rhythm-card / inline-size; height: 100%; display: flex; flex-direction: column; align-items: stretch; gap: 0; padding: 0; border: 1px solid var(--ds-line); border-radius: 12px; overflow: hidden; }
 .orbit-rhythm-paper { position: relative; display: grid; place-items: center; height: 112px; background: #f3eee2; border-bottom: 1px solid var(--ds-line); }

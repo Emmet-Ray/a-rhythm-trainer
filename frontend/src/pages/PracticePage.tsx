@@ -1,5 +1,4 @@
 import { ArrowRight } from "lucide-react";
-import { useAssistantPageContext } from "../assistant/assistantContext";
 import { Link } from "react-router";
 
 const entries = [
@@ -10,7 +9,6 @@ const entries = [
 ];
 
 export default function PracticePage() {
-  useAssistantPageContext({ page: "practice_hub", description: "练习入口，可选择预设练习、随机练习、自定义练习或查看练习记录。", state: {} });
   return <div className="design-system practice-hub">
     <title>练习 · 节奏训练</title>
     <header className="page-heading"><h1>练习</h1></header>

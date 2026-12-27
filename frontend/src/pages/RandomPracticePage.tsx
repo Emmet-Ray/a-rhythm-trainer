@@ -2,7 +2,6 @@ import { PracticeReturn } from "../navigation/PracticeReturn";
 import { lockModalScroll } from "../ui/modalScroll";
 import { ExerciseWorkbench } from "../exercise-workspace/ExerciseWorkbench";
 import { ActionError } from "../ui/ActionError";
-import { useAssistantPageContext } from "../assistant/assistantContext";
 import { lazy, memo, Suspense, useEffect, useId, useRef, useState } from "react";
 import { RefreshCw, SlidersHorizontal, X } from "lucide-react";
 import { PracticeHeading } from "../exercise-workspace/PracticeHeading";
@@ -69,10 +68,6 @@ function RandomExerciseWorkspace({ mode }: { mode: RandomGenerationConfig["mode"
   const [error, setError] = useState<string | null>(null);
   const rangeError = config.materials.length === 0 ? "至少选择一个练习范围" : null;
 
-  useAssistantPageContext(editing ? null : { page: "random_practice", description: "随机练习；生成设置是下一次换题的条件，不一定是当前题目的生成条件。",
-    state: { mode, settingsOpen, generationSettings: { timeSignature: config.timeSignature, measureCount: config.measureCount,
-      materials: randomMaterials.filter(item => config.materials.includes(item.id)).map(({ id, label, group }) => ({ id, label, group })) },
-      exerciseAvailable: generated.exercise !== null, configurationError: rangeError ?? error } });
 
   useEffect(() => {
     if (!settingsOpen) {

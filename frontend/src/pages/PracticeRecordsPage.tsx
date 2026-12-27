@@ -4,7 +4,6 @@ import { useRetainedData } from "../ui/useRetainedData";
 import { useQuery } from "@tanstack/react-query";
 import { ActionError } from "../ui/ActionError";
 import { AsyncStatus } from "../ui/AsyncStatus";
-import { useAssistantPageContext } from "../assistant/assistantContext";
 import { exerciseSources } from "../practice-records/PracticeRecord";
 import {
   useEffect,
@@ -55,17 +54,9 @@ function LocalRecords() {
   const filtered = data.records;
   const selected = data.records.find(record => record.id === selectedId);
   const pagination = { page: displayed?.page ?? page, pages: displayed?.pages ?? 1 };
-  const metrics = overview;
   const displayedFilter = displayed?.filter ?? filter;
   const updating = query.isFetching || totals.isFetching;
   const actionsDisabled = updating || Boolean(data.error);
-  useAssistantPageContext({ page: "practice_records", description: "练习记录列表。统计仅覆盖当前时间和模式筛选；题目详情使用该题全部历史，不受列表时间筛选限制。",
-    state: { status: data.error ? "read-error" : updating ? "loading" : "ready",
-      filter: { mode: displayedFilter, period: displayed?.period ?? period, asOf: displayed?.asOf ?? now.toISOString() },
-      ...(updating || data.error ? { requestedFilter: { mode: filter, period } } : {}),
-      overview: data.error ? null : metrics, pagination: { page: pagination.page, pages: pagination.pages, totalRecords: displayed?.total ?? 0 },
-      records: data.error ? [] : filtered.map(record => ({ id: record.id, source: record.source,
-        exerciseId: record.exerciseId, title: record.title, mode: record.mode, allTimeAttempts: record.attemptCount })), selectedRecordId: selected?.id ?? null } });
   if (!query.isFetching && !query.error && page !== pagination.page) setPage(pagination.page);
   const confirm = useConfirm();
   async function remove(record: RecordSummary) {

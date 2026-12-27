@@ -1,14 +1,10 @@
-// Isolated Vite origin; API mocked. Short challenge by default.
+// Isolated Vite origin; Short challenge by default.
 // Open ?validation=full-audio before running for the full song, screenshots and recording.
 async page=>{
   const entry=new URL(page.url()),fullAudio=entry.searchParams.get('validation')==='full-audio';
   const origin=entry.origin,errors=[];
   const check=(value,message)=>{if(!value)throw new Error(message);};
   page.on('pageerror',error=>errors.push(error.message));
-  await page.route(url=>url.pathname.startsWith('/api/'),route=>{
-    const path=new URL(route.request().url()).pathname;
-    return route.fulfill({json:path.includes('sessions')?[]:path.includes('model-connections')?{deepseek: { name: 'DeepSeek', auth: 'api_key', configured:true,models:[{id:'deepseek-chat',name:'DeepSeek'}]},chatgpt: { name: 'ChatGPT', auth: 'oauth', configured:false,models:[]}}:{status:'ready',message:''}});
-  });
   await page.addInitScript(({fullAudio})=>{
     window.musicSources=[];window.musicContexts=[];
     window.musicBoundaries=[];window.musicWorklets=[];

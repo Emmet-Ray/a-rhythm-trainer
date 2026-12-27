@@ -3,7 +3,6 @@
 from dataclasses import dataclass
 from typing import Annotated
 
-from assistant.models import ModelService
 from fastapi import Depends, Request
 from settings import HttpSettings
 from sqlalchemy import Engine
@@ -24,10 +23,3 @@ def get_http_settings(request: Request) -> HttpSettings:
 
 
 DatabaseEngine = Annotated[Engine, Depends(get_database_engine)]
-
-
-def get_model_service(request: Request) -> ModelService:
-    return request.app.state.model_service
-
-
-ModelServiceDep = Annotated[ModelService, Depends(get_model_service)]

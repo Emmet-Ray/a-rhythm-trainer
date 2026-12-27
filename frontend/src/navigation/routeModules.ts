@@ -5,7 +5,6 @@ import { presetCatalogStore } from "../exercises/presetCatalogStore";
 
 export const routeModules = {
   practice: preloadable(() => import("../pages/PracticePage")),
-  ai: preloadable(() => import("../pages/AiPracticePage")),
   preset: preloadable(() => import("../pages/PresetPracticePage")),
   random: preloadable(() => import("../pages/RandomPracticePage")),
   custom: preloadable(() => import("../pages/CustomPracticePage")),
@@ -26,8 +25,7 @@ export function destinationModules(pathname: string) {
   const modules = [routeModules[page as keyof typeof routeModules]];
   if (section === "custom" && ["tapping", "dictation"].includes(mode)
     && (target === "new" || segments.at(-1) === "edit")) return [...modules, editorModule];
-  if (section === "ai" && ["tapping", "dictation"].includes(mode) && segments.length === 3
-    || section === "preset" && segments.length === 2
+  if (section === "preset" && segments.length === 2
     || section === "random" && (segments.length === 1 || segments.length === 2 && ["tapping", "dictation"].includes(mode))
     || section === "custom" && ["tapping", "dictation"].includes(mode) && target && target !== "new") {
     return [...modules, workspaceModule];

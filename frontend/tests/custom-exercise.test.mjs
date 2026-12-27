@@ -160,18 +160,13 @@ test("听写小节反馈与导航同步，未验证或清除后不显示结果",
   assert.doesNotMatch(render(undefined), /data-verdict|draft-measure-feedback/);
 });
 
-test("首页检查配置期间隐藏聊天控件，导航提供统一练习入口", async () => {
+test("首页展示练习入口和站点标识", async () => {
   const html = await renderApp("/");
-  assert.match(html, /<title>首页 · 节奏训练<\/title>/);
+  assert.match(html, /<title>练习 · 节奏训练<\/title>/);
   assert.match(html, /<svg[^>]*class="brand-mark"[^>]*aria-hidden="true"[^>]*focusable="false"/);
   assert.match(withoutSvg(html), /class="brand"[^>]*>节奏训练/);
-  assert.match(html, /aria-label="正在加载对话"/);
-  assert.doesNotMatch(html, /正在检查助手配置|今天想练什么节奏/);
-  assert.doesNotMatch(html, /生成击拍练习/);
-  assert.doesNotMatch(html, /生成节奏听写/);
-  assert.ok(html.includes('href="/practice"'));
-  assert.doesNotMatch(html, /href="\/(random|custom)"/);
-  assert.match(withoutSvg(html), /aria-current="page"[^>]*><span>助手/);
+  for (const path of ["preset", "random", "custom", "records"]) assert.ok(html.includes('href="/' + path + '"'));
+  assert.match(html, /aria-current="location"[^>]*aria-label="练习"/);
   assert.doesNotMatch(html, /topic-section|击拍训练区|节奏听写区/);
 });
 
@@ -204,7 +199,6 @@ test("三个子页面保留原有布局并能返回练习入口", async () => {
     const html = await renderApp(path);
     assert.doesNotMatch(html, /aria-label="练习来源"/);
     assert.match(html, /href="\/practice"[^>]*>[^]*?返回练习/);
-    assert.match(withoutSvg(html), /href="\/"[^>]*><span>节奏助手/);
     if (path !== "/custom/tapping") {
       assert.match(html, /击拍练习/);
       assert.match(html, /节奏听写/);
@@ -219,13 +213,13 @@ test("三个子页面保留原有布局并能返回练习入口", async () => {
   }
 });
 
-test("主导航仅有三类内容及辅助入口，练习详情仍归练习，移动菜单默认关闭", async () => {
+test("主导航展示练习、游戏及辅助入口，练习详情仍归练习，移动菜单默认关闭", async () => {
   for (const path of ["/", "/preset", "/preset/basic-values-01", "/random/tapping", "/custom/dictation", "/records"]) {
     const html = await renderApp(path);
     const sidebar = html.match(/<aside class="site-sidebar[\s\S]*?<\/aside>/)?.[0];
     assert.ok(sidebar);
-    assert.equal((sidebar.match(/<a /g) ?? []).length, 6);
-    for (const label of ["节奏助手", "练习", "节奏游戏", "设置", "关于"]) assert.ok(sidebar.includes(`aria-label="${label}"`));
+    assert.equal((sidebar.match(/<a /g) ?? []).length, 5);
+    for (const label of ["练习", "节奏游戏", "设置", "关于"]) assert.ok(sidebar.includes(`aria-label="${label}"`));
     assert.doesNotMatch(sidebar, /<span>(预设|随机|自定义|记录)<\/span>/);
     if (path !== "/") assert.match(sidebar, /aria-current="location"[^>]*aria-label="练习"/);
     assert.match(html, /aria-label="打开导航菜单" aria-expanded="false" aria-controls="site-menu"/);
@@ -243,9 +237,7 @@ test("桌面与移动端均使用统一的练习入口", () => {
 
 test("设计系统覆盖公共页头、首页、预设列表与击拍页，其他主体不受影响", async () => {
   const home = await renderApp("/");
-  assert.match(home, /aria-label="正在加载对话"/);
-  assert.match(home, /<form hidden="" class="assistant-composer"/);
-  assert.equal((home.match(/id="assistant-input"/g) ?? []).length, 1);
+  assert.match(home, /class="design-system practice-hub"/);
   assert.match(await renderApp("/preset"), /class="design-system preset-library"/);
   const tapping = await renderApp("/preset/basic-values-01");
   assert.doesNotMatch(tapping, /random-toolbar-actions|random-settings-drawer/);
@@ -644,8 +636,8 @@ test("练习入口提供四个独立目的地", async () => {
 });
 
 test("练习栏目高亮覆盖子页面，且不会匹配相似路径", () => {
-  const childPaths = ["/preset", "/preset/q", "/random/dictation", "/custom/tapping/new", "/records", "/ai/tapping/id", "/ai/dictation/id"];
-  const otherPaths = ["/", "/game", "/customize", "/settings", "/records-extra", "/practice/unknown", "/ai/other/id"];
+  const childPaths = ["/", "/preset", "/preset/q", "/random/dictation", "/custom/tapping/new", "/records"];
+  const otherPaths = ["/game", "/customize", "/settings", "/records-extra", "/practice/unknown"];
   for (const path of ["/practice", ...childPaths, ...otherPaths]) {
     const html = renderToStaticMarkup(createElement(MemoryRouter, { initialEntries: [path] }, createElement(SiteNavigation)));
     const sidebar = html.match(/<aside[^]*?<\/aside>/)[0];

@@ -21,8 +21,7 @@ services:
         - action: sync
           path: ./frontend
           target: /app
-          initial_sync: true
-          ignore: [node_modules/, dist/, .git/, package.json, package-lock.json, Dockerfile]
+          include: ["src/**", "public/**", "scripts/**", "level-packs/**", "index.html", "vite.config.ts", "tsconfig*.json"]
         - action: rebuild
           path: ./frontend/package.json
         - action: rebuild
@@ -40,7 +39,6 @@ services:
     init: true
     command: ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000", "--no-proxy-headers", "--reload", "--reload-dir", "/app"]
     environment:
-      AI_SESSIONS_DIR: /var/lib/rhythm-trainer/assistant-sessions
       DATABASE_URL: sqlite:////var/lib/rhythm-trainer/rhythm_trainer.db
       ALLOWED_ORIGINS: "http://localhost:${DEV_HTTP_PORT:-8081},http://127.0.0.1:${DEV_HTTP_PORT:-8081}"
     volumes:
@@ -50,8 +48,7 @@ services:
         - action: sync
           path: ./backend
           target: /app
-          initial_sync: true
-          ignore: [.venv/, data/, .git/, pyproject.toml, uv.lock, Dockerfile]
+          include: ["*.py", "api/**", "db/**", "domain/**", "migrations/**", "assistant/**", "alembic.ini"]
         - action: rebuild
           path: ./backend/pyproject.toml
         - action: rebuild

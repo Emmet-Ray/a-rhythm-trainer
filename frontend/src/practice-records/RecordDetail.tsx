@@ -4,9 +4,8 @@ import { useQuery } from "@tanstack/react-query";
 import { useAnimatedDismiss } from "../ui/useAnimatedDismiss";
 import { AsyncStatus } from "../ui/AsyncStatus";
 import { recordAttemptsOptions, type RecordSummary } from "./practiceRecordStorage";
-import { RecordDetailContext } from "./recordDetailContext";
 import { exerciseSources } from "./PracticeRecord";
-import { useContext, useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { ChevronDown, X } from "lucide-react";
 import type { DictationAttempt, PracticeRecord } from "./PracticeRecord";
 import { tappingPrecisions } from "../settings/tappingPrecision";
@@ -100,8 +99,6 @@ export function RecordDetail({
   const [tab, setTab] = useState<"attempts" | "score">("attempts");
   const [page, setPage] = useState(1);
   const pagination = archive ? { page: archive.page, pages: archive.pages, start: (archive.page - 1) * 10, end: Math.min(archive.page * 10, archive.total) } : recordPage(record.attempts.length, page);
-  const visibleRecord = archive ? record : { ...record, attempts: record.attempts.slice(record.attempts.length - pagination.end, record.attempts.length - pagination.start) } as PracticeRecord;
-  const renderContext = useContext(RecordDetailContext);
   if (!archive && page !== pagination.page) setPage(pagination.page);
   const dialog = useRef<HTMLDialogElement>(null);
   const dismiss = useAnimatedDismiss(dialog, onClose);
@@ -139,9 +136,6 @@ export function RecordDetail({
           dismiss();
       }}
     >
-      {renderContext?.({ record, visibleRecord, tab, page: pagination.page, pages: pagination.pages,
-        status: loadState?.error ? "read-error" : loadState?.loading ? "loading" : "ready",
-        totalAttempts: archive?.total ?? record.attempts.length })}
       <header className="record-detail-heading">
         <div>
           <h2 id={titleId}>{record.title}</h2>

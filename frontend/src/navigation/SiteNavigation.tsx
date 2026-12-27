@@ -2,22 +2,20 @@ import { lockModalScroll } from "../ui/modalScroll";
 import { useContext, useEffect, useRef, useState } from "react";
 import { VisitsContext } from "./usePageNavigation";
 import { Link, useLocation } from "react-router";
-import { MessageCircle, ListMusic, Gamepad2, Settings, Info, Menu, X } from "lucide-react";
+import { ListMusic, Gamepad2, Settings, Info, Menu, X } from "lucide-react";
 import BrandMark from "../brand/BrandMark";
 
 const destinations = [
-  { path: "/", shortLabel: "助手", label: "节奏助手", icon: MessageCircle },
   { path: "/practice", shortLabel: "练习", label: "练习", icon: ListMusic },
   { path: "/game", shortLabel: "游戏", label: "节奏游戏", icon: Gamepad2 },
   { path: "/settings", shortLabel: "设置", label: "设置", icon: Settings },
   { path: "/about", shortLabel: "关于", label: "关于", icon: Info },
 ];
 
-// 练习栏目包含独立题目来源、记录及助手生成题；入口始终指向 /practice。
+// 练习栏目包含独立题目来源和记录；入口始终指向 /practice。
 function isPracticePath(pathname: string) {
-  return pathname === "/practice" || pathname === "/records"
-    || /^\/(preset|random|custom)(\/|$)/.test(pathname)
-    || /^\/ai\/(tapping|dictation)\//.test(pathname);
+  return pathname === "/" || pathname === "/practice" || pathname === "/records"
+    || /^\/(preset|random|custom)(\/|$)/.test(pathname);
 }
 
 function NavigationLinks({ onNavigate, compact = false }: { onNavigate?: () => void; compact?: boolean }) {
@@ -28,7 +26,7 @@ function NavigationLinks({ onNavigate, compact = false }: { onNavigate?: () => v
     {destinations.map(({ path, label, shortLabel, icon: Icon }) => {
       const practice = path === "/practice";
       const destination = path === "/settings" ? settingsDestination : path;
-      const active = practice ? isPracticePath(pathname) : pathname === path || path !== "/" && pathname.startsWith(path + "/");
+      const active = practice ? isPracticePath(pathname) : pathname === path || pathname.startsWith(path + "/");
       return <Link key={path} to={destination}
       className={path === "/settings" ? "site-settings-link" : undefined}
       aria-current={active ? destination === pathname + search ? "page" : "location" : undefined}

@@ -13,10 +13,9 @@ npm run dev
 ```
 
 打开终端显示的地址。开发代理默认连接 `http://127.0.0.1:8000`，可用 `BACKEND_URL` 覆盖。
-前端统一请求同源 `/api/...`；模型在「设置 → 模型服务」配置。
-ChatGPT 授权回调 `/auth/callback` 也由开发代理转发；自定义前端端口需加入后端允许来源。
+前端统一请求同源 `/api/...`，自定义前端端口需加入后端允许来源。
 
-验证代理时，从前端地址请求 `GET /api/model-connections`，确认返回按服务 ID 分组的 JSON（例如 `deepseek.models`）。此接口只读取本地配置，不会调用模型。配置入口见 [vite.config.ts](vite.config.ts)。
+验证代理时，从前端地址请求 `GET /api/local-data/records/summary`，确认返回记录和尝试总数。代理配置见 [vite.config.ts](vite.config.ts)。
 
 ## Docker 开发模式
 
@@ -30,7 +29,7 @@ docker compose -f compose.dev.yaml up --build --watch
 
 Compose Watch 将源码变化同步到容器：前端代码和 `level-packs/` 修改由 Vite 热更新或刷新页面，新增、删除关卡也会更新；后端 Python 修改由 Uvicorn 自动重启进程，正在进行的请求可能中断。题库 `content/` 单独挂载，页面重新获取时读取最新内容。不要省略 `--watch`，否则后续源码修改不会同步。
 
-开发项目名为 `rhythm-trainer-dev`，数据库、助手会话和模型连接保存在独立的 `backend-data` 卷中，不与普通 Docker 实例共享；首次使用需重新配置模型。依赖安装在镜像中，不使用或覆盖本机的 `node_modules`、`.venv`。
+开发项目名默认为 `rhythm-trainer-dev`，SQLite 数据库保存在项目独立的 `backend-data` 卷中。不同工作区同时运行时，需要分别设置 `COMPOSE_PROJECT_NAME` 和 `DEV_HTTP_PORT`。Compose Watch 仅同步源码和开发配置，容器内的 Python 依赖位于 `/opt/venv`。
 
 | 修改内容 | 操作 |
 | --- | --- |
@@ -80,18 +79,17 @@ npm run preview
 
 ## 浏览器回归
 
-[tests/browser/](tests/browser/) 中的脚本按文件开头约定执行。按修改范围选择，模拟模型不能证明真实回答质量。
+[tests/browser/](tests/browser/) 中的脚本按文件开头约定执行。按修改范围选择。
 
 | 修改范围 | 回归入口 |
 | --- | --- |
-| 记录、筛选稳定性、活动确认与分析上下文 | `record-filters.js`、`async-surfaces.js`、`custom-mode-switch.js`、`practice-activity.js`、`practice-insight.js`、`page-context.js` |
-| 助手跨路由挂载和响应式布局 | `assistant-resize.js`、`responsive-feedback.js`、`conversation-switch.js`、`conversation-actions.js` |
+| 题库与记录、保存失败与筛选稳定性 | `local-instance.js`、`record-filters.js`、`async-surfaces.js`、`custom-mode-switch.js` |
+| 练习入口和响应式布局 | `practice-entry-layout.js`、`responsive-feedback.js` |
 | 声音设置、试听、保存恢复与失败重试 | `sound-settings.js` |
 | 击拍小节选择、局部练习与记录 | `tapping-range.js` |
 | 击拍尾音重叠、停止与离页清理 | `tap-feedback.js` |
 | 操作／设置布局、听写小节导航与参考答案 | `practice-layout.js` |
 | 编辑保存与生成题目 | `editor-feedback.js`、`edit-generated-exercise.js`、`random-settings.js`、`time-signatures.js` |
-| 图片、流与发送确认 | `assistant-protocol.js`、`assistant-images.js`、`assistant-stream.js`、`assistant-confirmation.js` |
 | 双球外观切换、刷新恢复与经典回退 | `orbit-balls.js` |
 | 曲目署名与组合筛选、游戏内容加载、关卡固定主题与背景时间线 | `game-content.js`、`rhythm-posters.js` |
 | 静止道路复用、窗口缩放及像素道路随镜头平移时的稳定性 | `orbit-road-motion.js` |
@@ -117,7 +115,6 @@ GS 音色加载失败重试、加载取消和离页资源销毁集中由 `genera
 ```sh
 rhythm_test_dir=$(mktemp -d)
 DATABASE_URL="sqlite:///$rhythm_test_dir/test.db" \
-AI_SESSIONS_DIR="$rhythm_test_dir/assistant-sessions" \
 ALLOWED_ORIGINS=http://127.0.0.1:5187 \
 uv run --locked --no-env-file uvicorn main:app --host 127.0.0.1 --port 8017
 ```
@@ -125,18 +122,12 @@ uv run --locked --no-env-file uvicorn main:app --host 127.0.0.1 --port 8017
 另一个终端在 `frontend/` 执行 `BACKEND_URL=http://127.0.0.1:8017 npm run dev -- --port 5187 --strictPort`，打开该来源后运行相关脚本。
 运行前核对脚本中的页面地址和接口模拟，固定地址须指向测试来源。
 
-助手及练习上下文回归统一使用模拟模型专用后端。`assistant-protocol.js` 覆盖真实前后端协议、工具结果、刷新恢复、失败和主动停止。需要真实接口的脚本会先检查 `/api/test/assistant`。在 `backend/` 中用以下命令替代上面的普通后端命令，前端启动方式不变。它自动创建临时数据目录和模拟模型连接，无需配置凭证。
-
-```sh
-uv run --locked --no-env-file uvicorn tests.assistant_browser:create_test_app --factory --host 127.0.0.1 --port 8017
-```
-
 ## 部署
 
 Docker 启动见 [项目 README](../README.md#快速启动docker)。手动部署以 [nginx.conf](nginx.conf) 为路由参考：
 
 - 发布 `dist/`，普通页面路径回退到 `index.html`，保证直接打开和刷新子页面可用。
-- `/api/` 与 `/auth/callback` 转发后端，SSE 转发超时应覆盖后端整轮超时。
+- `/api/` 转发后端。
 - `/content/preset-exercises.json` 独立提供真实 JSON；题库不在 `dist/`，详见题库发布说明。
 - 静态资源、API 与题库不能落入页面回退；开发代理配置不会随构建产物部署。
 

@@ -1,60 +1,9 @@
-// 使用 tests.assistant_browser 隔离后端和模拟模型。
 async page => {
-  const instance = await page.request.get(new URL('/api/test/assistant', page.url()).href);
-  if (!instance.ok() || !(await instance.json()).isolated) throw Error('需要 tests.assistant_browser 模拟后端');
-  await page.evaluate(() => localStorage.setItem('rhythm:assistant-model:v1', JSON.stringify({ provider: 'deepseek', model: 'test' })));
   await page.setViewportSize({ width: 1600, height: 1000 });
   const check = (value, message) => { if (!value) throw new Error(message); };
-  const exercise = { timeSignature: { beats: 4, beatType: 4 }, measures: [
-    { elements: [{ kind: 'note', noteValue: 'whole' }] },
-    { elements: [{ kind: 'note', noteValue: 'half' }, { kind: 'rest', noteValue: 'half' }] },
-  ] };
-  const proposal = { title: '焦点回归练习', mode: 'tapping', description: '测试', exercise };
   const errors = []; page.on('pageerror', error => errors.push(error.message));
-  await page.route('**/api/assistant/sessions/*/messages', route => {
-    return route.continue({ headers: { ...route.request().headers(), 'x-test-exercise': encodeURIComponent(JSON.stringify(proposal)) } });
-  });
   const base = new URL(page.url()).origin;
-  await page.goto(base);
-  const composer=page.getByRole('textbox', { name: '向助手提问' });
-  await composer.waitFor();
-  const panel=page.locator('#assistant-panel');
-  await panel.click({position:{x:100,y:300}});
-  await page.keyboard.press('Escape');
-  check(await panel.evaluate(el=>el===document.activeElement),'native dialog receives implicit focus');
-  check(await panel.evaluate(el=>getComputedStyle(el).outlineStyle==='none'),'mouse-focused assistant panel must not gain outline on Escape');
-  await page.keyboard.press('Tab');
-  check(await page.evaluate(()=>!document.activeElement.hasAttribute('data-pointer-focus')),'Tab restores native keyboard focus');
-  await composer.fill('生成练习');
-  await page.getByRole('button', { name: '发送', exact: true }).click();
-  const start=page.getByRole('button',{name:'开始击拍',exact:true});
-  const overlay=page.locator('.generated-practice-overlay');
   const ring=locator=>locator.evaluate(el=>getComputedStyle(el).outlineStyle!=='none' && getComputedStyle(el).outlineWidth!=='0px');
-  await start.click();
-  await overlay.getByRole('button',{name:'击拍练习',exact:true}).waitFor();
-  await page.keyboard.press('Escape');
-  await overlay.waitFor({state:'hidden'});
-  check(await start.evaluate(el=>document.activeElement===el),'return focus to card');
-  check(!await ring(start),'mouse + Escape should not show ring');
-  await page.keyboard.press('Shift+Tab');
-  await page.keyboard.press('Tab');
-  check(await ring(start),'Tab must restore ring');
-  await page.keyboard.press('Enter');
-  await overlay.waitFor();
-  await page.keyboard.press('Escape');
-  await overlay.waitFor({state:'hidden'});
-  check(await ring(start),'keyboard-opened overlay keeps return ring');
-  await start.click();
-  await overlay.waitFor();
-  await page.keyboard.press('Tab');
-  check(await page.evaluate(()=>getComputedStyle(document.activeElement).outlineStyle!=='none'),'keyboard navigation inside mouse-opened dialog');
-  await page.keyboard.press('Escape');
-  await overlay.waitFor({state:'hidden'});
-  check(await ring(start),'mixed path retains keyboard ring');
-  const add=page.getByRole('button',{name:'添加内容',exact:true});
-  await add.click();
-  await page.keyboard.press('Escape');
-  check(!await ring(add),'Radix popover mouse return');
   await page.goto(base+'/random/dictation');
   const settings=page.getByRole('button',{name:'生成设置',exact:true});
   await settings.click();

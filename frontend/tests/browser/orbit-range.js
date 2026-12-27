@@ -1,15 +1,8 @@
-// Run on an isolated Vite origin. API mocked; real Phaser and Web Audio clock.
+// Run on an isolated Vite origin. Real Phaser and Web Audio clock.
 async page => {
   const origin=new URL(page.url()).origin;
   const check=(value,message)=>{if(!value)throw new Error(message);};
   const errors=[];page.on('pageerror',error=>errors.push(error.message));
-  await page.route(url=>url.pathname.startsWith('/api/'),route=>{
-    const path=new URL(route.request().url()).pathname;
-    let json={status:'ready',message:''};
-    if(path.includes('model-connections'))json={deepseek: { name: 'DeepSeek', auth: 'api_key', configured:true,models:[{id:'deepseek-chat',name:'DeepSeek'}]},chatgpt: { name: 'ChatGPT', auth: 'oauth', configured:false,models:[]}};
-    if(path.includes('sessions'))json=[];
-    return route.fulfill({json});
-  });
   await page.addInitScript(()=>{
     if(window.orbitContexts)return;
     window.orbitContexts=[];window.orbitSources=[];window.orbitBoundaries=[];

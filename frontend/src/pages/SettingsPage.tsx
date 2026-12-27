@@ -1,16 +1,13 @@
 import SoundSettings from "../settings/SoundSettings";
-import { useAssistantPageContext, useAssistantPageSection } from "../assistant/assistantContext";
 import { useContext, useLayoutEffect, useState } from "react";
 import { VisitsContext } from "../navigation/usePageNavigation";
 import {
   Database,
-  Bot,
   Palette,
   Target,
   Volume2,
 } from "lucide-react";
 import { useSearchParams } from "react-router";
-import ModelServiceSettings from "../settings/ModelServiceSettings";
 import LocalDataSettings from "../settings/LocalDataSettings";
 import {
   ballModes,
@@ -33,7 +30,6 @@ import {
 
 const categories = [
   { id: "appearance", label: "外观", icon: Palette },
-  { id: "models", label: "模型服务", icon: Bot },
   { id: "local-data", label: "本地数据", icon: Database },
   { id: "sound", label: "声音", icon: Volume2 },
   { id: "tapping-precision", label: "击拍精度", icon: Target },
@@ -45,9 +41,6 @@ export default function SettingsPage() {
     categories.find((item) => item.id === params.get("category"))?.id ??
     "appearance";
   const [appearance, setAppearance] = useState(getAppearance);
-  useAssistantPageContext({ page: "settings", description: "设置页，仅提供公开偏好，不包含模型凭证。",
-    state: { category, categories: categories.map(({ id, label }) => ({ id, label, available: true })),
-      appearance: { colorMode: appearance.colorMode, theme: appearance.theme } } });
   const visits = useContext(VisitsContext);
   useLayoutEffect(() => {
     visits?.rememberDestination("/settings", `/settings?category=${category}`);
@@ -166,7 +159,6 @@ export default function SettingsPage() {
               </p>
             </section>
           )}
-          {category === "models" && <ModelServiceSettings />}
           {category === "local-data" && <LocalDataSettings />}
           {category === "sound" && <SoundSettings />}
           {category === "tapping-precision" && <TappingPrecisionSettings />}
@@ -178,8 +170,6 @@ export default function SettingsPage() {
 
 function TappingPrecisionSettings() {
   const [preference, setPreference] = useState(getTappingPrecision);
-  useAssistantPageSection("tappingPrecision", { selected: preference.precision, storageAvailable: preference.storageAvailable,
-    options: tappingPrecisions.map(({ id, label, windows }) => ({ id, label, windows: { ...windows } })) });
   return (
     <section
       className="settings-section"
