@@ -1,11 +1,15 @@
 import os
+from datetime import UTC, datetime
+from functools import partial
+from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Request
-from pydantic_ai import Agent
+from fastapi import APIRouter, Body, Depends, HTTPException, Request
+from pydantic_ai import Agent, Conversation
 from pydantic_ai.conversation_store import ConversationStore
 from pydantic_ai.settings import ModelSettings
 from pydantic_ai.ui.vercel_ai import VercelAIAdapter
 
+from api.conversations import initialize_conversation
 from api.dependencies import get_conversation_store
 from api.http_policy import OriginCheckedRoute
 
@@ -28,26 +32,25 @@ def get_rhythm_agent() -> Agent:
 @router.post("/api/chat")
 async def chat(
     request: Request,
+    conversation_id: Annotated[str, Body(alias="id", embed=True, min_length=1)],
     rhythm_agent: Agent = Depends(get_rhythm_agent),
     conversation_store: ConversationStore = Depends(get_conversation_store),
 ):
+    # "new" 仅标识尚未保存的聊天，正式 ID 始终由 Pydantic AI 分配。
+    on_complete = None
+    if conversation_id == "new":
+        conversation_id = Conversation().conversation_id
+        on_complete = partial(
+            initialize_conversation, conversation_store=conversation_store, created_at=datetime.now(UTC)
+        )
+    elif await conversation_store.read_record(conversation_id) is None:
+        raise HTTPException(404, "会话不存在。")
+
     return await VercelAIAdapter.dispatch_request(
         request,
         agent=rhythm_agent,
         conversation_store=conversation_store,
+        conversation_id=conversation_id,
+        on_complete=on_complete,
         sdk_version=7,
     )
-
-
-@router.get("/api/conversations/{conversation_id}")
-async def get_conversation(
-    conversation_id: str,
-    conversation_store: ConversationStore = Depends(get_conversation_store),
-):
-    entries = await conversation_store.load_entries(conversation_id)
-    if not entries:
-        raise HTTPException(404, "会话不存在。")
-    return {
-        "headId": entries[-1].id,
-        "messages": VercelAIAdapter.dump_messages([entry.message for entry in entries], sdk_version=7),
-    }

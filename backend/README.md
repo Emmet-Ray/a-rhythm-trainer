@@ -35,7 +35,7 @@ Docker 将数据库保存在 `backend-data` 卷的 `/var/lib/rhythm-trainer`；�
 
 备份时停止后端，同时复制主库和会话库，如有对应的 `-wal` 文件也一并复制。若保留了旧版助手数据，请单独保管会话目录和含凭证的连接文件。当前版本不会读取或迁移这些文件。
 恢复时放回相同配置路径，再启动兼容版本。更新容器应保留数据卷；`docker compose down -v` 会删除该卷。
-浏览器记录的当前会话 ID、外观与精度偏好、未保存草稿不包含在后端备份中。
+浏览器中的外观与精度偏好、未保存草稿不包含在后端备份中。
 
 题库与练习记录数据库升级前会为已有版本创建同目录 `数据库文件名.before-版本号.bak`，不覆盖已有备份，实现见 [db/initialize.py](db/initialize.py)。
 历史迁移保留；旧账号清理等迁移无法完整降级恢复，回退需使用对应备份。升级后刷新前端，避免旧页面继续使用旧保存协议。
@@ -46,11 +46,13 @@ Docker 将数据库保存在 `backend-data` 卷的 `/var/lib/rhythm-trainer`；�
 
 | 接口族 | 源码入口 |
 | --- | --- |
-| 节奏助手 | [api/assistant.py](api/assistant.py) |
+| 节奏助手 | [流式对话](api/assistant.py)、[会话历史](api/conversations.py) |
 | 自定义题库 | [api/custom_exercises.py](api/custom_exercises.py) |
 | 练习记录与本地数据管理 | [api/local_data.py](api/local_data.py) |
 
-`POST /api/chat` 使用 Vercel AI SDK 7 的消息和流式响应格式。浏览器只提交当前提问，Pydantic AI 适配器从会话库加载历史并将上下文发给 DeepSeek。回复成功后整轮保存，失败或中途停止的轮次不写入历史。422 响应可能包含输入内容，流式错误可能包含上游异常原文。请勿提交敏感信息。
+`POST /api/chat` 使用 Vercel AI SDK 7 的消息和流式响应格式。浏览器只提交当前提问。首轮请求使用 `id: "new"`，后端由 Pydantic AI 分配正式 ID，并通过 `data-conversation-saved` 事件返回。追问使用正式 ID，指定不存在的会话会返回 404。Pydantic AI 适配器从会话库加载历史并将上下文发给 DeepSeek。回复成功后整轮保存，失败或中途停止的轮次不写入历史。422 响应可能包含输入内容，流式错误可能包含上游异常原文。请勿提交敏感信息。
+
+`GET /api/conversations` 按创建时间倒序返回会话摘要。首轮成功保存后，标题取首次提问合并空白后的前 40 个字符，创建时间以首轮请求开始时间为准，存入 Harness 会话的 `metadata.created_at`。追问不修改标题或创建时间。
 
 `GET /api/conversations/{conversation_id}` 返回当前历史和最后一条存储记录的 ID，不存在时返回 404。后续提问通过 `pydanticAiEntryId` 携带读取或上次保存时的记录 ID。如果另一个标签页已续写对话，适配器会拒绝过期请求，刷新页面后再提问。
 

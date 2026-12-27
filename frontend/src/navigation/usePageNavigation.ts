@@ -1,6 +1,11 @@
 import { createContext, useCallback, useContext, useLayoutEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { useLocation, useNavigationType } from "react-router";
 import { PageVisits } from "./PageVisits";
+export const conversationRoute = "/chat/:conversationId";
+export function conversationPath(id?: string) {
+  return id ? `/chat/${encodeURIComponent(id)}` : "/";
+}
+
 export const VisitsContext = createContext<PageVisits | null>(null);
 
 /** 仅用于会话内浏览偏好，字段须包含所属栏目、模式及数据身份；刷新不保留。
@@ -104,7 +109,8 @@ export function useNavigationPresentation() {
     }
     function restore() {
       if (!restoring || main!.querySelector("[data-navigation-pending]")) return;
-      main!.focus({ preventScroll: true });
+      // 当前页面补全地址时，保留仍在正文中的编辑焦点。
+      if (action !== "REPLACE" || !main!.contains(document.activeElement)) main!.focus({ preventScroll: true });
       window.scrollTo({ top: target, behavior: "instant" });
       finish();
       remember();

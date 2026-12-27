@@ -1,4 +1,5 @@
 import asyncio
+import json
 
 import pytest
 from fastapi.testclient import TestClient
@@ -34,58 +35,81 @@ def client():
         yield value
 
 
-def submit(text, message_id="1"):
-    return {"trigger": "submit-message", "id": "chat", "messages": [
+def submit(text, message_id="1", conversation_id="new"):
+    return {"trigger": "submit-message", "id": conversation_id, "messages": [
         {"id": message_id, "role": "user", "parts": [{"type": "text", "text": text}]}
     ]}
 
 
-def test_chat_stream(client):
-    response = client.post("/api/chat", json=submit("切分音"))
-    assert response.status_code == 200
-    assert response.headers["x-vercel-ai-ui-message-stream"] == "v1"
-    assert "切分音" in response.text
-    assert response.text.rstrip().endswith("data: [DONE]")
+def saved_id(response):
+    for line in response.text.splitlines():
+        if line.startswith("data: {"):
+            event = json.loads(line.removeprefix("data: "))
+            if event["type"] == "data-conversation-saved":
+                return event["data"]["conversation_id"]
+    pytest.fail("未收到会话保存事件")
 
 
 def test_conversation_survives_restart_without_key(monkeypatch, tmp_path):
     monkeypatch.delenv("DEEPSEEK_API_KEY", raising=False)
     with TestClient(create_chat_app(), headers={"Origin": "http://localhost:5173"}) as client:
-        conversation_db_path = tmp_path / "instance.conversations.db"
-        assert not conversation_db_path.exists()
-        assert client.get("/api/conversations/chat").status_code == 404
-        client.post("/api/chat", json=submit("切分音"))
-        assert conversation_db_path.is_file()
+        assert not (tmp_path / "instance.conversations.db").exists()
+        assert client.get("/api/conversations").json() == []
+        response = client.post("/api/chat", json=submit("切分音"))
+        assert response.headers["x-vercel-ai-ui-message-stream"] == "v1"
+        assert response.text.rstrip().endswith("data: [DONE]")
+        conversation_id = saved_id(response)
+        assert conversation_id != "new"
+        assert (tmp_path / "instance.conversations.db").is_file()
 
     with TestClient(create_app()) as restarted:
-        response = restarted.get("/api/conversations/chat")
-        assert response.status_code == 200
+        assert restarted.get("/api/conversations").json()[0]["id"] == conversation_id
+        response = restarted.get(f"/api/conversations/{conversation_id}")
         assert [m["role"] for m in response.json()["messages"]] == ["user", "assistant"]
         assert restarted.get("/api/conversations/another").status_code == 404
 
 
+def test_newest_conversation_first_even_after_follow_up(client):
+    question = "  切分音  \n " + "很长的问题" * 10
+    first_id = saved_id(client.post("/api/chat", json=submit(question)))
+    second_id = saved_id(client.post("/api/chat", json=submit("三连音")))
+    summaries = client.get("/api/conversations").json()
+    assert first_id != second_id
+    assert [item["id"] for item in summaries] == [second_id, first_id]
+    assert summaries[0]["createdAt"] >= summaries[1]["createdAt"]
+    assert summaries[1]["title"] == ("切分音 " + "很长的问题" * 10)[:40]
+    assert saved_id(client.post("/api/chat", json=submit("再解释一下", "2", first_id))) == first_id
+    assert client.get("/api/conversations").json() == summaries
+
+
 def test_follow_up_uses_stored_history_and_only_saves_completed_turns(client):
-    url = "/api/conversations/chat"
     client.post("/api/chat", json=submit("模拟失败"))
-    assert client.get(url).status_code == 404
-    client.post("/api/chat", json=submit("切分音", "2"))
+    assert client.get("/api/conversations").json() == []
+    conversation_id = saved_id(client.post("/api/chat", json=submit("切分音")))
+    url = f"/api/conversations/{conversation_id}"
     first = client.get(url).json()
-    client.post("/api/chat", json=submit("模拟失败", "3"))
+    client.post("/api/chat", json=submit("模拟失败", "2", conversation_id))
     assert client.get(url).json() == first
 
-    reply = client.post("/api/chat", json={**submit("再解释一下", "4"), "pydanticAiEntryId": first["headId"]})
-    assert "切分音" in reply.text
+    def follow_up(question, message_id):
+        return client.post("/api/chat", json={
+            **submit(question, message_id, conversation_id), "pydanticAiEntryId": first["headId"],
+        })
+
+    assert "切分音" in follow_up("再解释一下", "3").text
     saved = client.get(url).json()
     assert [m["role"] for m in saved["messages"]] == ["user", "assistant"] * 2
     assert saved["messages"][:2] == first["messages"]
     assert saved["headId"] != first["headId"]
-    client.post("/api/chat", json={**submit("过期页面", "5"), "pydanticAiEntryId": first["headId"]})
+    follow_up("过期页面", "4")
     assert client.get(url).json() == saved
 
 
 def test_invalid_chat_request(client):
-    response = client.post("/api/chat", json={"trigger": "submit-message", "id": "chat", "messages": [42]})
+    assert client.post("/api/chat", json=submit("问题", conversation_id="missing")).status_code == 404
+    response = client.post("/api/chat", json={"trigger": "submit-message", "id": "new", "messages": [42]})
     assert response.status_code == 422
+    assert client.get("/api/conversations").json() == []
 
 
 def test_chat_without_key(monkeypatch):

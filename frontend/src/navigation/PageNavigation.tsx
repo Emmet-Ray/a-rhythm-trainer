@@ -1,11 +1,16 @@
 import { useContext, useState, type ReactNode } from "react";
-import { Link, useNavigate, type LinkProps } from "react-router";
+import { Link, UNSAFE_DataRouterContext, useNavigate, type LinkProps } from "react-router";
+import { NavigationGuard } from "./UnsavedChanges";
 import { PageVisits } from "./PageVisits";
 import { VisitsContext } from "./usePageNavigation";
 
 export function PageNavigation({ children }: { children: ReactNode }) {
   const [visits] = useState(() => new PageVisits());
-  return <VisitsContext value={visits}>{children}</VisitsContext>;
+  const router = useContext(UNSAFE_DataRouterContext);
+  return <VisitsContext value={visits}>
+    {router && <NavigationGuard visits={visits} />}
+    {children}
+  </VisitsContext>;
 }
 
 /** 保留链接的打开新标签等原生行为；当前会话内存在目标记录才进行历史返回。 */

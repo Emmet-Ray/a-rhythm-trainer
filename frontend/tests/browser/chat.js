@@ -2,9 +2,21 @@
 async page => {
   const check = (value, message) => { if (!value) throw Error(message); };
   const submissions = [];
+  let detailReads = 0;
   page.on("request", request => {
+    if (new URL(request.url()).pathname.startsWith("/api/conversations/")) detailReads++;
     if (new URL(request.url()).pathname === "/api/chat") submissions.push(request.postDataJSON());
   });
+  // 控制首轮返回的时机，避免依赖模型延迟或定时等待。
+  async function holdNextReply() {
+    let release;
+    const gate = new Promise(resolve => { release = resolve; });
+    await page.route("**/api/chat", async route => {
+      await gate;
+      await route.continue();
+    }, { times: 1 });
+    return release;
+  }
   const input = page.getByRole("textbox", { name: "消息" });
   const send = page.getByRole("button", { name: "发送", exact: true });
   const log = page.getByRole("log");
@@ -20,7 +32,22 @@ async page => {
   check((await input.inputValue()).includes("\n"), "Shift+Enter 应换行");
   await input.dispatchEvent("keydown", { key: "Enter", isComposing: true });
   check(await log.count() === 0, "输入法选字时不能提交");
+  const releaseFirst = await holdNextReply();
   await send.click();
+  await input.fill("下一句草稿");
+  releaseFirst();
+  await page.waitForURL("**/chat/*", { timeout: 5000 });
+  const firstUrl = page.url();
+  const firstId = firstUrl.split("/").at(-1);
+  check(submissions[0].id === "new" && firstId !== "new", "首轮应使用服务端返回的会话 ID");
+  check(detailReads === 0, "首轮保存后不应重新下载历史");
+  const sidebar = page.getByRole("navigation", { name: "历史对话" });
+  const first = sidebar.getByRole("link", { name: "切分音怎么数？" }).first();
+  await first.waitFor();
+  check(await input.inputValue() === "下一句草稿" && await input.evaluate(el => el === document.activeElement),
+    "首轮保存后应保留草稿与焦点");
+  await page.getByRole("button", { name: "收起历史对话" }).click();
+  await page.getByRole("button", { name: "展开历史对话" }).click();
   const replies = log.getByText("第一个问题是切分音怎么数？", { exact: true });
   await replies.first().waitFor({ timeout: 5000 });
   await send.waitFor();
@@ -32,10 +59,47 @@ async page => {
   await replies.first().waitFor({ timeout: 5000 });
   await ask("举个例子");
   await replies.nth(1).waitFor({ timeout: 5000 });
-  check(submissions[1].id === submissions[0].id && submissions[1].pydanticAiEntryId, "恢复后应续写同一会话");
+  check(submissions[1].id === firstId && submissions[1].pydanticAiEntryId, "恢复后应续写同一会话");
   check(submissions[1].messages.length === 1, "追问不应重发历史");
+  await send.waitFor();
+  const newChat = page.getByRole("link", { name: "新对话", exact: true });
+  await newChat.click();
+  await page.getByRole("heading", { name: "今天想练什么节奏？" }).waitFor();
   await ask("慢速回复");
   await log.getByText("第一拍", { exact: true }).waitFor({ timeout: 5000 });
+  await page.getByRole("button", { name: "停止生成" }).click();
+  await send.waitFor({ timeout: 2000 });
+  check(new URL(page.url()).pathname === "/", "首次回复停止应留在新对话");
+  await ask("模拟失败");
+  await log.getByRole("alert").waitFor({ timeout: 3000 });
+  check(submissions.at(-1).id === "new", "新对话不应沿用上一条会话 ID");
+  check(new URL(page.url()).pathname === "/", "首次回复失败应留在新对话");
+  await newChat.click();
+  check(await log.count() === 0, "重新开始应清除未保存的内容");
+  const releaseSecond = await holdNextReply();
+  await ask("三连音");
+  await page.getByRole("link", { name: "练习", exact: true }).click();
+  await page.getByRole("heading", { name: "练习", exact: true }).waitFor();
+  releaseSecond();
+  await page.locator('.site-sidebar a[href^="/chat/"]').waitFor({ timeout: 5000 });
+  check(new URL(page.url()).pathname === "/practice", "首轮保存不应打断练习");
+  await page.getByRole("link", { name: "节奏助手", exact: true }).click();
+  await page.waitForURL("**/chat/*", { timeout: 5000 });
+  const secondUrl = page.url();
+  check(firstUrl !== secondUrl, "每个新会话应有独立 URL");
+  const second = sidebar.getByRole("link", { name: "三连音", exact: true }).first();
+  await second.waitFor();
+  const readsBeforeSwitch = detailReads;
+  await first.click();
+  await page.waitForURL(firstUrl);
+  await replies.nth(1).waitFor();
+  check(detailReads === readsBeforeSwitch, "切回对话应使用缓存");
+  await ask("慢速回复");
+  await log.getByText("第一拍", { exact: true }).waitFor({ timeout: 5000 });
+  check(await second.getAttribute("aria-disabled") === "true", "生成期间应禁用会话切换");
+  await page.goBack();
+  await page.getByRole("dialog", { name: "正在生成回复" }).getByText("知道了").click();
+  await page.waitForURL(firstUrl);
   await page.getByRole("button", { name: "停止生成" }).click();
   await send.waitFor({ timeout: 2000 });
   check(!(await log.innerText()).includes("最后一拍"), "应能在流结束前停止");
@@ -47,7 +111,19 @@ async page => {
   await replies.nth(2).waitFor({ timeout: 5000 });
   check(await alert.count() === 0, "再次发送应清除错误");
   await send.waitFor();
+  check(await sidebar.getByRole("link").first().innerText() === "三连音", "追问不应改变创建顺序");
   await page.setViewportSize({ width: 390, height: 844 });
+  const history = page.getByRole("button", { name: "历史对话", exact: true });
+  await history.click();
+  await second.click();
+  await page.waitForURL(secondUrl);
+  await log.getByText("第一个问题是三连音").waitFor();
+  await history.click();
+  await first.click();
+  await page.waitForURL(firstUrl);
+  await replies.nth(2).waitFor();
+  check(detailReads === readsBeforeSwitch, "切换对话不应重复读取历史");
+  check(!/慢速回复|模拟失败/.test(await log.innerText()), "缓存只能保留成功的轮次");
   check(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "手机页面溢出");
   await page.reload();
   await input.waitFor();
@@ -56,9 +132,15 @@ async page => {
   check(!/第一拍|慢速回复|模拟失败/.test(saved), "停止或失败的轮次不应持久化");
   check(saved.includes("举个例子") && saved.includes("再试一次"), "追问历史不完整");
 
-  await page.route("**/api/conversations/*", route => route.fulfill({ status: 503 }), { times: 1 });
+  await page.route("**/api/conversations/*", route => route.fulfill({ status: 503 }));
   await page.reload();
-  await page.getByRole("button", { name: "重新加载" }).click();
+  const retry = page.getByRole("button", { name: "重新加载" });
+  await retry.waitFor({ timeout: 5000 });
+  await page.unroute("**/api/conversations/*");
+  await retry.click();
   await replies.nth(2).waitFor({ timeout: 5000 });
-  return "流式对话、跨页、刷新续聊、停止与失败不入库、恢复重试和手机布局通过";
+  await page.goto(new URL("/chat/missing", page.url()).href);
+  await page.getByText("对话不存在。").waitFor();
+  check(await input.count() === 0, "不存在的地址不应允许提交");
+  return "新建与切换、缓存、导航保护、跨页、刷新续聊、停止与失败、恢复重试和手机布局通过";
 }

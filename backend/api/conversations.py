@@ -1,0 +1,66 @@
+import logging
+import sqlite3
+from datetime import datetime
+
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, Field
+from pydantic_ai import AgentRunResult, UserError, UserPromptPart
+from pydantic_ai.conversation_store import ConversationStore
+from pydantic_ai.ui.vercel_ai import VercelAIAdapter
+
+from api.dependencies import get_conversation_store
+from api.http_policy import OriginCheckedRoute
+
+router = APIRouter(prefix="/api/conversations", route_class=OriginCheckedRoute)
+
+
+class ConversationSummary(BaseModel):
+    id: str
+    title: str
+    created_at: datetime = Field(serialization_alias="createdAt")
+
+
+async def initialize_conversation(
+    result: AgentRunResult[str], *, conversation_store: ConversationStore, created_at: datetime,
+):
+    question = next((
+        part.content for message in result.all_messages() for part in message.parts
+        if isinstance(part, UserPromptPart) and isinstance(part.content, str)
+    ), "")
+    # 此时 Adapter 已提交首轮问答，标题写入失败不应让客户端重发。
+    try:
+        await conversation_store.update(
+            result.conversation_id,
+            title=" ".join(question.split())[:40] or "新对话",
+            metadata={"created_at": created_at.isoformat()},
+            expected_title=None,
+        )
+    except (UserError, sqlite3.Error):
+        logging.exception("设置会话标题和创建时间失败")
+
+
+@router.get("")
+async def list_conversations(
+    conversation_store: ConversationStore = Depends(get_conversation_store),
+) -> list[ConversationSummary]:
+    # 首轮落库到写入标题之间，列表请求可能读到尚未初始化的记录。
+    summaries = [
+        ConversationSummary(id=record.conversation_id, title=record.title, created_at=record.metadata["created_at"])
+        for record in await conversation_store.list_conversations()
+        if record.title and record.metadata
+    ]
+    return sorted(summaries, key=lambda summary: summary.created_at, reverse=True)
+
+
+@router.get("/{conversation_id}")
+async def get_conversation(
+    conversation_id: str,
+    conversation_store: ConversationStore = Depends(get_conversation_store),
+):
+    entries = await conversation_store.load_entries(conversation_id)
+    if not entries:
+        raise HTTPException(404, "会话不存在。")
+    return {
+        "headId": entries[-1].id,
+        "messages": VercelAIAdapter.dump_messages([entry.message for entry in entries], sdk_version=7),
+    }

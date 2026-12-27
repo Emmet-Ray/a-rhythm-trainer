@@ -19,15 +19,15 @@ function isPracticePath(pathname: string) {
     || /^\/(preset|random|custom)(\/|$)/.test(pathname);
 }
 
-function NavigationLinks({ onNavigate, compact = false }: { onNavigate?: () => void; compact?: boolean }) {
+function NavigationLinks({ assistantPath, onNavigate, compact = false }: { assistantPath: string; onNavigate?: () => void; compact?: boolean }) {
   const { pathname, search } = useLocation();
   const visits = useContext(VisitsContext);
   const settingsDestination = pathname === "/settings" ? pathname + search : visits?.destination("/settings") ?? "/settings";
   return <nav className="site-navigation" aria-label="主导航">
     {destinations.map(({ path, label, shortLabel, icon: Icon }) => {
       const practice = path === "/practice";
-      const destination = path === "/settings" ? settingsDestination : path;
-      const active = practice ? isPracticePath(pathname) : pathname === path || pathname.startsWith(path + "/");
+      const destination = path === "/" ? assistantPath : path === "/settings" ? settingsDestination : path;
+      const active = practice ? isPracticePath(pathname) : path === "/" ? pathname === assistantPath : pathname === path || pathname.startsWith(path + "/");
       return <Link key={path} to={destination}
       className={path === "/settings" ? "site-settings-link" : undefined}
       aria-current={active ? destination === pathname + search ? "page" : "location" : undefined}
@@ -47,7 +47,7 @@ function Brand({ compact = false }: { compact?: boolean }) {
 }
 
 /** 桌面固定导航与移动端模态菜单共用入口；关闭抽屉后交还浏览器焦点。 */
-export default function SiteNavigation() {
+export default function SiteNavigation({ assistantPath = "/" }: { assistantPath?: string }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [open, setOpen] = useState(false);
   const location = useLocation();
@@ -70,7 +70,7 @@ export default function SiteNavigation() {
       <div className="site-sidebar-heading">
       <Brand compact />
       </div>
-      <NavigationLinks compact />
+      <NavigationLinks assistantPath={assistantPath} compact />
     </aside>
     <header className="site-mobile-header design-system">
       <Brand />
@@ -91,7 +91,7 @@ export default function SiteNavigation() {
           <X className="ui-icon" aria-hidden="true" />
         </button>
       </div>
-      <NavigationLinks onNavigate={() => dialog.current?.close()} />
+      <NavigationLinks assistantPath={assistantPath} onNavigate={() => dialog.current?.close()} />
     </dialog>
   </>;
 }

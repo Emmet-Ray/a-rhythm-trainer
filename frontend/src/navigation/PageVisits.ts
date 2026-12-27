@@ -4,6 +4,19 @@ type Visit = { key: string; path: string };
  * 历史记录以 key 区分同一地址的多次访问；未知历史不推测返回距离。
  */
 export class PageVisits {
+  editorDirty = false;
+  generatingConversationPath?: string;
+
+  protectEditor() {
+    this.editorDirty = true;
+    return () => { this.editorDirty = false; };
+  }
+
+  protectConversation(path: string) {
+    this.generatingConversationPath = path;
+    return () => { this.generatingConversationPath = undefined; };
+  }
+
   private history: Visit[] = [];
   private index = -1;
   private values = new Map<string, unknown>();

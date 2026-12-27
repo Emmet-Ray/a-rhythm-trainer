@@ -83,7 +83,7 @@ npm run preview
 
 | 修改范围 | 回归入口 |
 | --- | --- |
-| 节奏助手、流式回复、刷新恢复与追问 | `chat.js`（使用下方的模拟模型） |
+| 节奏助手、新建与切换对话、缓存、流式回复、刷新恢复与追问 | `chat.js`（使用下方的模拟模型） |
 | 题库与记录、保存失败与筛选稳定性 | `local-instance.js`、`record-filters.js`、`async-surfaces.js`、`custom-mode-switch.js` |
 | 练习入口和响应式布局 | `practice-entry-layout.js`、`responsive-feedback.js` |
 | 声音设置、试听、保存恢复与失败重试 | `sound-settings.js` |
