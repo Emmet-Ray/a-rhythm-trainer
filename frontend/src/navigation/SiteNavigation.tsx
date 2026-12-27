@@ -2,10 +2,11 @@ import { lockModalScroll } from "../ui/modalScroll";
 import { useContext, useEffect, useRef, useState } from "react";
 import { VisitsContext } from "./usePageNavigation";
 import { Link, useLocation } from "react-router";
-import { ListMusic, Gamepad2, Settings, Info, Menu, X } from "lucide-react";
+import { MessageCircle, ListMusic, Gamepad2, Settings, Info, Menu, X } from "lucide-react";
 import BrandMark from "../brand/BrandMark";
 
 const destinations = [
+  { path: "/", shortLabel: "助手", label: "节奏助手", icon: MessageCircle },
   { path: "/practice", shortLabel: "练习", label: "练习", icon: ListMusic },
   { path: "/game", shortLabel: "游戏", label: "节奏游戏", icon: Gamepad2 },
   { path: "/settings", shortLabel: "设置", label: "设置", icon: Settings },
@@ -14,7 +15,7 @@ const destinations = [
 
 // 练习栏目包含独立题目来源和记录；入口始终指向 /practice。
 function isPracticePath(pathname: string) {
-  return pathname === "/" || pathname === "/practice" || pathname === "/records"
+  return pathname === "/practice" || pathname === "/records"
     || /^\/(preset|random|custom)(\/|$)/.test(pathname);
 }
 

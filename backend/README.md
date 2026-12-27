@@ -17,10 +17,13 @@ Python 版本与依赖以 [pyproject.toml](pyproject.toml)、`uv.lock` 为准。
 
 | 环境变量 | 默认值与用途 |
 | --- | --- |
+| `DEEPSEEK_API_KEY` | 可选，节奏助手使用 DeepSeek Flash。留空时聊天返回 503，练习和游戏仍可使用。 |
 | `DATABASE_URL` | `sqlite:///./data/rhythm_trainer.db`；相对启动目录的 SQLite 文件 |
 | `ALLOWED_ORIGINS` | 浏览器来源白名单，完整地址以逗号分隔；默认 localhost/127.0.0.1 的 5173、8000、8080 端口 |
 
 非空 `ALLOWED_ORIGINS` 优先于兼容配置 `AI_ALLOWED_ORIGINS`，详见 [settings.py](settings.py)。
+
+Docker 部署和开发都在仓库根目录的 `.env` 中填写密钥，修改后重新运行对应的 Compose 启动命令以更新后端容器。密钥仅传给后端。
 
 Docker 热加载联调见[Docker 开发模式](../frontend/README.md#docker-开发模式)，开发配置使用独立数据卷。
 
@@ -41,12 +44,15 @@ Docker 将数据库保存在 `backend-data` 卷的 `/var/lib/rhythm-trainer`；�
 
 | 接口族 | 源码入口 |
 | --- | --- |
+| 节奏助手 | [api/assistant.py](api/assistant.py) |
 | 自定义题库 | [api/custom_exercises.py](api/custom_exercises.py) |
 | 练习记录与本地数据管理 | [api/local_data.py](api/local_data.py) |
 
-题库和练习记录接口共用来源校验。请求携带 `Origin` 时必须只有一个值，格式合法且与白名单精确匹配。缺少 `Origin` 时，仅放行未标记为 `Sec-Fetch-Site: cross-site` 的 GET、HEAD、OPTIONS 请求。校验失败返回 403。
+`POST /api/chat` 使用 Vercel AI SDK 7 的默认消息格式与流式响应。每次提问会将当前对话的文本历史发给 DeepSeek，服务端不保存会话。请求由 Pydantic AI 的 Vercel AI 适配器校验，422 响应可能包含输入内容，流式错误可能包含上游异常原文。页面显示通用错误提示。请勿提交敏感信息。
 
-命令行和脚本调用写接口也要带上允许的来源，例如在默认开发环境下给 curl 添加 `-H 'Origin: http://localhost:5173'`。来源校验不验证用户身份，开放访问会共用实例数据。
+聊天、题库和练习记录接口共用来源校验。请求携带 `Origin` 时必须只有一个值，格式合法且与白名单精确匹配。缺少 `Origin` 时，仅放行未标记为 `Sec-Fetch-Site: cross-site` 的 GET、HEAD、OPTIONS 请求。校验失败返回 403。
+
+命令行和脚本调用写接口也要带上允许的来源，例如在默认开发环境下给 curl 添加 `-H 'Origin: http://localhost:5173'`。来源校验不验证用户身份，开放访问会共用实例数据，也会消耗配置的模型额度。
 
 业务接口的请求参数未通过 FastAPI 校验时，统一返回 422 和 `{"detail":"请求参数格式错误。"}`，避免回显输入内容。接口主动返回的业务错误保留具体提示，例如时区无效。未单独处理的 SQLAlchemy 异常统一返回 503，隐藏 SQL 和数据库参数。
 

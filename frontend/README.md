@@ -83,6 +83,7 @@ npm run preview
 
 | 修改范围 | 回归入口 |
 | --- | --- |
+| 节奏助手、流式回复与跨页追问 | `chat.js`（使用下方的模拟模型） |
 | 题库与记录、保存失败与筛选稳定性 | `local-instance.js`、`record-filters.js`、`async-surfaces.js`、`custom-mode-switch.js` |
 | 练习入口和响应式布局 | `practice-entry-layout.js`、`responsive-feedback.js` |
 | 声音设置、试听、保存恢复与失败重试 | `sound-settings.js` |
@@ -119,6 +120,8 @@ ALLOWED_ORIGINS=http://127.0.0.1:5187 \
 uv run --locked --no-env-file uvicorn main:app --host 127.0.0.1 --port 8017
 ```
 
+运行 `chat.js` 时，将上面命令中的 `main:app` 替换为 `tests.test_chat:create_chat_app --factory`，通过真实聊天接口调用模拟模型，无需密钥。
+
 另一个终端在 `frontend/` 执行 `BACKEND_URL=http://127.0.0.1:8017 npm run dev -- --port 5187 --strictPort`，打开该来源后运行相关脚本。
 运行前核对脚本中的页面地址和接口模拟，固定地址须指向测试来源。
 
@@ -127,7 +130,7 @@ uv run --locked --no-env-file uvicorn main:app --host 127.0.0.1 --port 8017
 Docker 启动见 [项目 README](../README.md#快速启动docker)。手动部署以 [nginx.conf](nginx.conf) 为路由参考：
 
 - 发布 `dist/`，普通页面路径回退到 `index.html`，保证直接打开和刷新子页面可用。
-- `/api/` 转发后端。
+- `/api/` 转发后端。仅对 `/api/chat` 设置 `proxy_buffering off`，让聊天回复分段到达浏览器。
 - `/content/preset-exercises.json` 独立提供真实 JSON；题库不在 `dist/`，详见题库发布说明。
 - 静态资源、API 与题库不能落入页面回退；开发代理配置不会随构建产物部署。
 

@@ -1,0 +1,24 @@
+.site-shell:has(.assistant) { display: flex; flex-direction: column; height: 100dvh; min-height: 0; }
+.site-shell:has(.assistant) .site-mobile-header { flex-shrink: 0; }
+.site-shell main:has(> .assistant) { display: flex; flex: 1; min-height: 0; max-width: none; padding-block: 24px; }
+.assistant { display: flex; flex-direction: column; gap: 20px; width: min(100%, 740px); min-width: 0; margin-inline: auto; }
+.assistant-welcome { margin: auto auto 8px; text-align: center; }
+.assistant-welcome svg { width: 52px; height: 60px; color: var(--accent); margin-bottom: 12px; }
+.assistant-welcome h1 { font-size: clamp(24px, 4vw, 34px); }
+.assistant > h1 { font-size: 20px; }
+.assistant-log { flex: 1; min-height: 100px; overflow-y: auto; padding-right: 8px; }
+.assistant-log p { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 16px; line-height: 1.8; margin-bottom: 24px; }
+.assistant-log [data-role="user"] { margin-left: auto; width: fit-content; max-width: 85%; background: var(--accent-soft); border-radius: 18px 18px 4px; padding: 10px 16px; }
+.assistant-log [role="alert"] { color: var(--ds-error); }
+.assistant-log [role="status"] { color: var(--muted); }
+.assistant-composer { padding: 16px 14px 12px 20px; border: 1px solid var(--line); border-radius: 22px; box-shadow: 0 4px 18px color-mix(in srgb, var(--ds-ink) 7%, transparent); }
+.assistant-composer:focus-within { border-color: var(--accent); }
+.assistant-composer textarea { display: block; field-sizing: content; width: 100%; min-height: 3.3em; max-height: 25dvh; resize: none; padding: 0; border: none; background: transparent; color: inherit; font: inherit; font-size: 16px; }
+.assistant-composer textarea::placeholder { color: var(--muted); }
+.assistant-composer > div { display: flex; align-items: center; justify-content: space-between; margin-top: 8px; font-size: 13px; color: var(--muted); }
+.assistant .assistant-composer button { display: grid; place-items: center; width: 42px; min-height: 42px; padding: 0; border: none; border-radius: 50%; color: var(--ds-on-primary); background: var(--accent); box-shadow: none; }
+.assistant .assistant-composer button:hover:not(:disabled) { background: var(--ds-primary-hover); }
+.assistant .assistant-composer button:disabled { background: var(--ds-disabled); color: var(--muted); box-shadow: none; }
+.assistant-prompts { display: flex; justify-content: center; flex-wrap: wrap; gap: 10px; margin-bottom: auto; padding-bottom: 8dvh; }
+.assistant .assistant-prompts button { display: flex; gap: 7px; align-items: center; min-height: 40px; padding: 8px 14px; border: 1px solid var(--line); border-radius: 22px; box-shadow: none; font-size: 14px; font-weight: 500; color: var(--ds-ink); }
+.assistant-prompts svg { color: var(--accent); }

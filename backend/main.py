@@ -7,6 +7,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 from sqlalchemy.exc import SQLAlchemyError
 
+from api.assistant import router as assistant_router
 from api.custom_exercises import router as custom_exercise_router
 from api.dependencies import AppResources
 from api.http_policy import ApiCacheControlMiddleware
@@ -52,6 +53,7 @@ def create_app(*, resources: AppResources | None = None) -> FastAPI:
     async def database_error(_request, _error):
         return JSONResponse({"detail": "数据服务暂不可用，请稍后再试。"}, status_code=503)
 
+    app.include_router(assistant_router)
     for router in (custom_exercise_router, local_data_router):
         app.include_router(router, responses={422: {"model": ErrorResponse}})
     return app

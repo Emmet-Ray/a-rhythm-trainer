@@ -4,6 +4,7 @@ import { Suspense, useEffect, useState } from "react";
 import { routeModules, preloadDestination, preloadLinkIntent } from "./navigation/routeModules";
 import { LoadingPlaceholder } from "./ui/LoadingPlaceholder";
 import { Route, Routes, useLocation } from "react-router";
+import Assistant from "./assistant/Assistant";
 import SiteNavigation from "./navigation/SiteNavigation";
 import NotFoundPage from "./pages/NotFoundPage";
 import { PageNavigation } from "./navigation/PageNavigation";
@@ -45,13 +46,14 @@ function AppShell() {
             <LoadingPlaceholder />
           }
         >
+          <Assistant active={pathname === "/"} />
           <Routes key={pageMountKey(pathname, key)}>
             <Route path="/game" element={<GameLevelsPage />} />
             <Route path="/game/:levelId" element={<RhythmGamePage />} />
             <Route path="/settings" element={<SettingsPage />} />
             <Route path="/records" element={<PracticeRecordsPage />} />
             <Route path="/about" element={<AboutPage />} />
-            <Route path="/" element={<PracticePage />} />
+            <Route path="/" element={null} />
             <Route path="/practice" element={<PracticePage />} />
             <Route path="/preset" element={<PresetPracticePage />} />
             <Route
