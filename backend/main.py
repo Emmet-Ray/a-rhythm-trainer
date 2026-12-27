@@ -1,10 +1,12 @@
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import FastAPI
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
+from pydantic_ai_harness.conversation_store import SqliteConversationStore
 from sqlalchemy.exc import SQLAlchemyError
 
 from api.assistant import router as assistant_router
@@ -33,7 +35,13 @@ def create_app(*, resources: AppResources | None = None) -> FastAPI:
 
                 engine = create_database_engine()
                 initialize_database(engine)
-                active_resources = AppResources(engine, HttpSettings.from_env())
+                # Harness 独立管理会话库的表结构和 WAL，与业务库共用数据目录。
+                conversation_db_path = Path(engine.url.database).with_suffix(".conversations.db")
+                active_resources = AppResources(
+                    engine=engine,
+                    settings=HttpSettings.from_env(),
+                    conversation_store=SqliteConversationStore(database=conversation_db_path),
+                )
             app.state.resources = active_resources
             yield
         finally:

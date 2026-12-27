@@ -83,7 +83,7 @@ npm run preview
 
 | 修改范围 | 回归入口 |
 | --- | --- |
-| 节奏助手、流式回复与跨页追问 | `chat.js`（使用下方的模拟模型） |
+| 节奏助手、流式回复、刷新恢复与追问 | `chat.js`（使用下方的模拟模型） |
 | 题库与记录、保存失败与筛选稳定性 | `local-instance.js`、`record-filters.js`、`async-surfaces.js`、`custom-mode-switch.js` |
 | 练习入口和响应式布局 | `practice-entry-layout.js`、`responsive-feedback.js` |
 | 声音设置、试听、保存恢复与失败重试 | `sound-settings.js` |
@@ -120,7 +120,7 @@ ALLOWED_ORIGINS=http://127.0.0.1:5187 \
 uv run --locked --no-env-file uvicorn main:app --host 127.0.0.1 --port 8017
 ```
 
-运行 `chat.js` 时，将上面命令中的 `main:app` 替换为 `tests.test_chat:create_chat_app --factory`，通过真实聊天接口调用模拟模型，无需密钥。
+运行 `chat.js` 时使用全新浏览器上下文。将上面命令中的 `main:app` 替换为 `tests.test_chat:create_chat_app --factory`，通过真实聊天接口调用模拟模型，无需密钥。
 
 另一个终端在 `frontend/` 执行 `BACKEND_URL=http://127.0.0.1:8017 npm run dev -- --port 5187 --strictPort`，打开该来源后运行相关脚本。
 运行前核对脚本中的页面地址和接口模拟，固定地址须指向测试来源。

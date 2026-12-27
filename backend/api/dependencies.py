@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from typing import Annotated
 
 from fastapi import Depends, Request
+from pydantic_ai.conversation_store import ConversationStore
 from settings import HttpSettings
 from sqlalchemy import Engine
 
@@ -12,6 +13,11 @@ from sqlalchemy import Engine
 class AppResources:
     engine: Engine
     settings: HttpSettings
+    conversation_store: ConversationStore
+
+
+def get_conversation_store(request: Request) -> ConversationStore:
+    return request.app.state.resources.conversation_store
 
 
 def get_database_engine(request: Request) -> Engine:

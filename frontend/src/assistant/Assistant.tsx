@@ -1,6 +1,9 @@
 import { useChat } from "@ai-sdk/react";
+import { skipToken, useQuery } from "@tanstack/react-query";
+import { DefaultChatTransport, validateUIMessages, type UIMessage } from "ai";
 import { ArrowUp, Ear, Hand, Music2, Square } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { LoadingPlaceholder } from "../ui/LoadingPlaceholder";
 import BrandMark from "../brand/BrandMark";
 import "./Assistant.css";
 
@@ -10,8 +13,66 @@ const prompts = [
   { icon: Ear, text: "怎么练节奏听写？" },
 ];
 
+const storageKey = "rhythm-trainer.conversation";
+type Message = UIMessage<unknown, {
+  "conversation-saved": { conversation_id: string; entry_ids: string[] };
+}>;
+type Conversation = { id: string; headId: string; messages: Message[] };
+
+// 服务端拥有历史。只发送本次提问，避免把停止或失败的轮次带入下一次请求。
+const transport = new DefaultChatTransport<Message>({
+  prepareSendMessagesRequest: ({ id, trigger, messages, body }) => ({
+    body: { ...body, id, trigger, messages: messages.slice(-1) },
+  }),
+});
+
+function lastConversationId() {
+  try { return localStorage.getItem(storageKey); }
+  catch { return null; }
+}
+
+async function loadConversation(id: string, signal: AbortSignal): Promise<Conversation | null> {
+  const response = await fetch(`/api/conversations/${encodeURIComponent(id)}`, { signal });
+  if (response.status === 404) return null;
+  if (!response.ok) throw new Error("无法读取对话");
+  const { headId, messages } = await response.json();
+  if (typeof headId !== "string" || !headId) throw new Error("会话版本缺失");
+  return { id, headId, messages: await validateUIMessages<Message>({ messages }) };
+}
+
 export default function Assistant({ active }: { active: boolean }) {
-  const { messages, sendMessage, status, stop, error } = useChat();
+  const [id] = useState(lastConversationId);
+  // 历史只用于初始化。切换页面或窗口重新获得焦点时，保留 useChat 中的实时状态。
+  const history = useQuery({
+    queryKey: ["conversation", id],
+    queryFn: id ? ({ signal }) => loadConversation(id, signal) : skipToken,
+    enabled: active && !!id,
+    staleTime: Infinity,
+  });
+  if (id && history.isPending) return active ? <LoadingPlaceholder label="正在恢复对话…" /> : null;
+  if (history.isError) return active ? <div className="design-system">
+    <p role="alert">无法读取上次对话，请检查后端连接。</p>
+    <button type="button" onClick={() => void history.refetch()}>重新加载</button>
+  </div> : null;
+  return <Chat active={active} initial={history.data} />;
+}
+
+function Chat({ active, initial }: { active: boolean; initial?: Conversation | null }) {
+  const head = useRef(initial?.headId);
+  const [remembered, setRemembered] = useState(true);
+  const { messages, sendMessage, status, stop, error } = useChat<Message>({
+    id: initial?.id,
+    messages: initial?.messages,
+    transport,
+    onData(part) {
+      if (part.type !== "data-conversation-saved") return;
+      head.current = part.data.entry_ids.at(-1);
+      try {
+        localStorage.setItem(storageKey, part.data.conversation_id);
+        setRemembered(true);
+      } catch { setRemembered(false); }
+    },
+  });
   const [draft, setDraft] = useState("");
   const input = useRef<HTMLTextAreaElement>(null);
   const log = useRef<HTMLDivElement>(null);
@@ -29,7 +90,7 @@ export default function Assistant({ active }: { active: boolean }) {
     const text = draft.trim();
     if (!text || busy) return;
     follow.current = true;
-    void sendMessage({ text });
+    void sendMessage({ text }, { body: { pydanticAiEntryId: head.current } });
     setDraft("");
     input.current?.focus();
   }
@@ -52,7 +113,7 @@ export default function Assistant({ active }: { active: boolean }) {
         {status === "submitted" && <p role="status">正在回复…</p>}
         {error && <p role="alert">{error.message.includes("DEEPSEEK_API_KEY")
           ? "请在后端配置 DEEPSEEK_API_KEY 后重启服务。"
-          : "助手暂时无法回复，请稍后再试。"}</p>}
+          : "助手暂时无法回复，请刷新页面后重试。"}</p>}
       </div>
     </>}
     <form className="assistant-composer" onSubmit={event => { event.preventDefault(); send(); }}>
@@ -65,7 +126,7 @@ export default function Assistant({ active }: { active: boolean }) {
           }
         }} />
       <div>
-        <span>临时对话，刷新后清空</span>
+        <span>{remembered ? "回复完成后自动保存" : "浏览器无法记住会话，刷新后无法自动恢复"}</span>
         {busy
           ? <button type="button" aria-label="停止生成" onClick={() => void stop()}><Square size={16} fill="currentColor" /></button>
           : <button type="submit" aria-label="发送" disabled={!draft.trim()}><ArrowUp size={22} /></button>}

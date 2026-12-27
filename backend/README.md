@@ -17,7 +17,7 @@ Python 版本与依赖以 [pyproject.toml](pyproject.toml)、`uv.lock` 为准。
 
 | 环境变量 | 默认值与用途 |
 | --- | --- |
-| `DEEPSEEK_API_KEY` | 可选，节奏助手使用 DeepSeek Flash。留空时聊天返回 503，练习和游戏仍可使用。 |
+| `DEEPSEEK_API_KEY` | 可选，节奏助手使用 DeepSeek Flash。留空时发送消息返回 503，仍可读取已保存的对话。 |
 | `DATABASE_URL` | `sqlite:///./data/rhythm_trainer.db`；相对启动目录的 SQLite 文件 |
 | `ALLOWED_ORIGINS` | 浏览器来源白名单，完整地址以逗号分隔；默认 localhost/127.0.0.1 的 5173、8000、8080 端口 |
 
@@ -31,9 +31,11 @@ Docker 热加载联调见[Docker 开发模式](../frontend/README.md#docker-开�
 
 Docker 将数据库保存在 `backend-data` 卷的 `/var/lib/rhythm-trainer`；预设题库由独立 `content/` 目录提供。
 
-备份时停止后端，复制 SQLite 数据库。若保留了旧版助手数据，请单独保管会话目录和含凭证的连接文件。当前版本不会读取或迁移这些文件。
+节奏助手使用 Pydantic AI Harness 的独立 SQLite 会话库，将 `DATABASE_URL` 对应文件的扩展名替换为 `.conversations.db`，默认路径为 `data/rhythm_trainer.conversations.db`。Harness 在首次访问时维护自己的表，题库与记录仍由 Alembic 管理。
+
+备份时停止后端，同时复制主库和会话库，如有对应的 `-wal` 文件也一并复制。若保留了旧版助手数据，请单独保管会话目录和含凭证的连接文件。当前版本不会读取或迁移这些文件。
 恢复时放回相同配置路径，再启动兼容版本。更新容器应保留数据卷；`docker compose down -v` 会删除该卷。
-浏览器外观与精度偏好、未保存草稿不包含在后端备份中。
+浏览器记录的当前会话 ID、外观与精度偏好、未保存草稿不包含在后端备份中。
 
 题库与练习记录数据库升级前会为已有版本创建同目录 `数据库文件名.before-版本号.bak`，不覆盖已有备份，实现见 [db/initialize.py](db/initialize.py)。
 历史迁移保留；旧账号清理等迁移无法完整降级恢复，回退需使用对应备份。升级后刷新前端，避免旧页面继续使用旧保存协议。
@@ -48,7 +50,9 @@ Docker 将数据库保存在 `backend-data` 卷的 `/var/lib/rhythm-trainer`；�
 | 自定义题库 | [api/custom_exercises.py](api/custom_exercises.py) |
 | 练习记录与本地数据管理 | [api/local_data.py](api/local_data.py) |
 
-`POST /api/chat` 使用 Vercel AI SDK 7 的默认消息格式与流式响应。每次提问会将当前对话的文本历史发给 DeepSeek，服务端不保存会话。请求由 Pydantic AI 的 Vercel AI 适配器校验，422 响应可能包含输入内容，流式错误可能包含上游异常原文。页面显示通用错误提示。请勿提交敏感信息。
+`POST /api/chat` 使用 Vercel AI SDK 7 的消息和流式响应格式。浏览器只提交当前提问，Pydantic AI 适配器从会话库加载历史并将上下文发给 DeepSeek。回复成功后整轮保存，失败或中途停止的轮次不写入历史。422 响应可能包含输入内容，流式错误可能包含上游异常原文。请勿提交敏感信息。
+
+`GET /api/conversations/{conversation_id}` 返回当前历史和最后一条存储记录的 ID，不存在时返回 404。后续提问通过 `pydanticAiEntryId` 携带读取或上次保存时的记录 ID。如果另一个标签页已续写对话，适配器会拒绝过期请求，刷新页面后再提问。
 
 聊天、题库和练习记录接口共用来源校验。请求携带 `Origin` 时必须只有一个值，格式合法且与白名单精确匹配。缺少 `Origin` 时，仅放行未标记为 `Sec-Fetch-Site: cross-site` 的 GET、HEAD、OPTIONS 请求。校验失败返回 403。
 
