@@ -87,7 +87,7 @@ Elements = Annotated[list[RhythmElement], Field(max_length=16)]
 _draft = TypeAdapter(Elements, config=ConfigDict(strict=True))
 
 
-def _measure_ticks(elements: list[RhythmElement], signature: TimeSignature, *, draft: bool) -> int:
+def measure_ticks(elements: list[RhythmElement], signature: TimeSignature, *, draft: bool) -> int:
     if any(isinstance(event, Note) and event.tieFromPrevious is True for event in elements[1:]):
         raise ValueError("跨小节延音只能标在首音。")
     total = sum(event.ticks for event in elements)
@@ -117,7 +117,7 @@ class RhythmExercise(RhythmModel):
         for index, measure in enumerate(self.measures, 1):
             first = measure.elements[0]
             try:
-                _measure_ticks(measure.elements, self.timeSignature, draft=False)
+                measure_ticks(measure.elements, self.timeSignature, draft=False)
                 if isinstance(first, Note) and first.tieFromPrevious is True and not isinstance(previous, Note):
                     raise ValueError("延音需要前一小节以普通音符结束。")
             except ValueError as error:
@@ -141,10 +141,12 @@ def parse_rhythm_exercise(value: object) -> dict:
 def parse_rhythm_elements(elements, signature):
     """校验一小节作答草稿，允许空白和欠拍。"""
     events = _draft.validate_python(elements)
-    total = _measure_ticks(events, TimeSignature.model_validate(signature), draft=True)
+    total = measure_ticks(events, TimeSignature.model_validate(signature), draft=True)
     return _draft.dump_python(events, exclude_unset=True), total
 
 
 def score_identity(exercise):
     """比较合法的规范化谱面；无附点的两种写法视为相同，不另存指纹。"""
-    return RhythmExercise.model_validate(exercise).model_dump(exclude_defaults=True)
+    if not isinstance(exercise, RhythmExercise):
+        exercise = RhythmExercise.model_validate(exercise)
+    return exercise.model_dump(exclude_defaults=True)

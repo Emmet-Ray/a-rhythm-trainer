@@ -12,16 +12,16 @@ from db.practice_records import create_record, write_record_attempt, delete_reco
 from db.practice_record_queries import (record_totals, list_record_archives, lookup_record_history,
                                        query_record_progress, read_record_archive)
 from db.custom_exercises import custom_exercise_totals, clear_custom_exercises
+from domain.practice_records import NonBlank, PracticeAttempt, PracticeModel, PracticeRecord, Timestamp
 
 
 router = APIRouter(prefix="/api/local-data", route_class=OriginCheckedRoute)
 
 
-class AttemptBody(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    attempt: dict
-    updatedAt: str
-    title: str = Field(min_length=1)
+class AttemptBody(PracticeModel):
+    attempt: PracticeAttempt
+    updatedAt: Timestamp
+    title: NonBlank
 
 
 class HistoryQuery(BaseModel):
@@ -77,7 +77,7 @@ def record_progress(body: ProgressQuery, engine: DatabaseEngine):
 
 
 @router.post("/records")
-def start_record(body: dict, engine: DatabaseEngine):
+def start_record(body: PracticeRecord, engine: DatabaseEngine):
     try:
         with Session(engine) as session, session.begin():
             row = create_record(session, body)
@@ -113,7 +113,7 @@ def start_attempt(record_id: str, body: AttemptBody, engine: DatabaseEngine):
 
 @router.put("/records/{record_id}/attempts/{attempt_id}")
 def update_attempt(record_id: str, attempt_id: str, body: AttemptBody, engine: DatabaseEngine):
-    if body.attempt.get("id") != attempt_id:
+    if body.attempt.id != attempt_id:
         raise HTTPException(422, "尝试 ID 不匹配")
     return write_attempt(record_id, body, engine, create=False)
 

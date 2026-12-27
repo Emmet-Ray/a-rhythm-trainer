@@ -96,7 +96,7 @@ def _activity(daily, start, end):
 
 
 def lookup_record_history(session: Session, target: dict) -> dict | None:
-    row = find_record(session, target, target["exercise"], target["mode"])
+    row = find_record(session, target["source"], target["exerciseId"], target["mode"], target["exercise"])
     if row is None:
         return None
     return _attempt_page(session, row, 1, 20)
@@ -117,8 +117,8 @@ def latest_practice_history(
 
 
 def query_record_progress(session: Session, targets: list[dict]) -> list[dict | None]:
-    return [_summary(session, row) if (row := find_record(session, target, target["exercise"], target["mode"])) else None
-            for target in targets]
+    rows = (find_record(session, t["source"], t["exerciseId"], t["mode"], t["exercise"]) for t in targets)
+    return [_summary(session, row) if row is not None else None for row in rows]
 
 
 def read_record_archive(session: Session, record_id: str, *, page: int, page_size: int) -> dict:

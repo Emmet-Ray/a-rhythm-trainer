@@ -172,6 +172,124 @@ def test_invalid_attempt_never_overwrites(client,change):
     assert detail(client)['attempts']==record()['attempts']
 
 
+def tapping_record():
+    item = record()
+    item.update(mode="tapping", attempts=[{
+        "id": "tap", "completedAt": item["updatedAt"], "bpm": 60, "metronomeEnabled": True,
+        "timingWindows": {"perfectMs": 50, "hitMs": 150}, "passed": False,
+        "targetCount": 1, "hitCount": 0, "missCount": 1, "wrongTapCount": 0,
+        "details": {"stopped": False, "timingEvents": [{"kind": "miss", "targetIndex": 0, "eventIndex": 0}]},
+    }])
+    return item
+
+
+@pytest.mark.parametrize("factory, fields", [
+    (record, {"passed": True}),
+    (record, {"id": "   "}),
+    (record, {"debugInfo": "private-input"}),
+    (record, {"startedAt": "2026-10-01T00:00:00"}),
+    (record, {"viewedAnswer": 1}),
+    (tapping_record, {"startedAt": "2020-01-01T00:00:00Z"}),
+    (tapping_record, {"viewedAnswer": False}),
+    (tapping_record, {"bpm": "60"}),
+    (tapping_record, {"hitCount": False}),
+    (tapping_record, {"details": None}),
+    (tapping_record, {"timingWindows": {"perfectMs": 50, "hitMs": 100, "debugInfo": "private-input"}}),
+])
+def test_rejects_invalid_attempt_fields_on_both_write_paths(client, factory, fields):
+    item = factory()
+    item["attempts"][0].update(fields)
+    response = client.post("/api/local-data/records", json=item)
+    assert response.status_code == 422
+    assert "private-input" not in response.text
+    assert client.get("/api/local-data/records/summary").json()["recordCount"] == 0
+    create(client, factory())
+    assert client.post("/api/local-data/records/record-1/attempts", json=body(item)).status_code == 422
+    assert detail(client)["attempts"] == factory()["attempts"]
+
+
+def test_attempt_mode_and_score_must_match_saved_archive(client):
+    create(client)
+    url = "/api/local-data/records/record-1/attempts"
+    assert client.post(url, json=body(tapping_record())).status_code == 422
+    item = record()
+    item["attempts"][0]["measures"] *= 2
+    assert client.put(url + "/answer-1", json=body(item)).status_code == 422
+    assert detail(client)["attempts"] == record()["attempts"]
+
+
+def test_dictation_preserves_start_and_answer_exposure_and_freezes_on_completion(client):
+    item = record()
+    create(client, item)
+    url = "/api/local-data/records/record-1/attempts/answer-1"
+    attempt = item["attempts"][0]
+    attempt["viewedAnswer"] = True
+    assert client.put(url, json=body(item)).is_success
+    assert client.put(url, json=body(record())).status_code == 422
+    changed = {**attempt, "startedAt": "2024-01-01T00:00:00Z"}
+    assert client.put(url, json={**body(item), "attempt": changed}).status_code == 422
+
+    attempt["measures"][0].update(verificationCount=1, verdict="correct")
+    attempt["completedAt"] = item["updatedAt"] = "2026-10-01T00:01:00Z"
+    assert client.put(url, json=body(item)).is_success
+    assert client.put(url, json=body(item)).is_success
+    create(client, record())
+    before = detail(client)
+    assert before["record"]["completedCount"] == 1
+    assert before["record"]["independentCount"] == 0
+    stale = record()
+    stale["attempts"][0]["viewedAnswer"] = True
+    assert client.put(url, json=body(stale)).status_code == 422
+    attempt["measures"][0]["questionPlayCount"] += 1
+    assert client.put(url, json=body(item)).status_code == 422
+    assert detail(client) == before
+
+
+def test_tapping_allows_late_correction_without_moving_the_attempt(client):
+    item = tapping_record()
+    create(client, item)
+    url = "/api/local-data/records/record-1/attempts/tap"
+    tap = item["attempts"][0]
+    tap.update(passed=True, hitCount=1, missCount=0)
+    tap["details"]["timingEvents"] = [{
+        "kind": "hit", "targetIndex": 0, "eventIndex": 0, "grade": "early", "tapOffsetMs": -60, "errorMs": -60,
+    }]
+    assert client.put(url, json=body(item)).is_success
+    assert detail(client)["attempts"] == [tap]
+    changed = {**tap, "completedAt": "2026-10-02T00:00:00Z"}
+    assert client.put(url, json={**body(item), "attempt": changed}).status_code == 422
+    tap["details"]["timingEvents"][0]["grade"] = "late"
+    assert client.put(url, json=body(item)).status_code == 422
+    tap["details"]["timingEvents"][0]["grade"] = "early"
+    tap["details"]["timingEvents"][0]["eventIndex"] = 1
+    assert client.put(url, json=body(item)).status_code == 422
+    assert detail(client)["record"]["passedCount"] == 1
+
+
+def test_tapping_targets_expand_triplets_and_skip_rests(client):
+    item = tapping_record()
+    item["exercise"]["measures"][0]["elements"] = [
+        {"kind": "rest", "noteValue": "half", "dots": 1},
+        {"kind": "triplet", "notes": [{"kind": "note", "noteValue": "eighth"}] * 3},
+    ]
+    tap = item["attempts"][0]
+    tap.update(targetCount=3, missCount=3, wrongTapCount=1)
+    events = [{"kind": "wrongTap", "tapOffsetMs": 50}]
+    events += [{"kind": "miss", "eventIndex": i + 1, "targetIndex": i} for i in range(3)]
+    tap["details"]["timingEvents"] = events
+    create(client, item)
+    assert detail(client)["attempts"] == [tap]
+    events[2] = events[1]
+    assert client.put("/api/local-data/records/record-1/attempts/tap", json=body(item)).status_code == 422
+
+
+def test_rejects_duplicate_attempts_in_initial_archive(client):
+    item = record()
+    item["attempts"] *= 2
+    assert client.post("/api/local-data/records", json=item).status_code == 422
+    assert client.get("/api/local-data/records/summary").json()["attemptCount"] == 0
+
+
 def test_upgrade_backs_up_and_preserves_exercises_and_attempts(tmp_path, monkeypatch, migration_config):
     database=tmp_path/'old.db'
     monkeypatch.setenv('DATABASE_URL',f'sqlite:///{database}')

@@ -1,198 +1,210 @@
-"""持久化记录的结构与基本业务不变量；不依赖模型或账号。"""
+"""练习记录的写入契约。每次尝试保存本轮事实，谱面由所属档案提供。"""
 
-from copy import deepcopy
+from collections import Counter
+from collections.abc import Sequence
 from datetime import datetime
-import math
-from domain.rhythm import parse_rhythm_exercise, parse_rhythm_elements
+from typing import Annotated, Literal, Self
+
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, PositiveFloat, model_validator
+from pydantic.experimental.missing_sentinel import MISSING
+
+from domain.rhythm import Elements, Note, RhythmExercise, Triplet, measure_ticks
 
 
-def _validate_records(records):
-    def require(condition):
-        if not condition:
-            raise ValueError("练习记录格式无效")
-
-    def count(value):
-        require(type(value) is int and 0 <= value <= 9007199254740991)
-
-    def number(value):
-        require(type(value) in (int, float) and math.isfinite(value))
-
-    def date(value):
-        require(isinstance(value, str))
-        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
-        require(parsed.tzinfo is not None)
-        return parsed
-
-    require(isinstance(records, list))
-    ids = set()
-    keys = set()
-    import json
-
-    for record in records:
-        require(isinstance(record, dict))
-        for field in ("id", "exerciseId", "title"):
-            require(isinstance(record.get(field), str) and bool(record[field].strip()))
-        require(record["id"] not in ids)
-        ids.add(record["id"])
-        require(record.get("source") in ("preset", "random", "custom", "ai"))
-        require(record.get("mode") in ("tapping", "dictation"))
-        exercise = parse_rhythm_exercise(record.get("exercise"))
-        for measure in exercise["measures"]:
-            for element in measure["elements"]:
-                for event in (
-                    element["notes"] if element["kind"] == "triplet" else [element]
-                ):
-                    if event.get("dots") == 0:
-                        event.pop("dots")
-        key = (
-            record["source"],
-            record["exerciseId"],
-            record["mode"],
-            json.dumps(exercise, sort_keys=True),
-        )
-        require(key not in keys)
-        keys.add(key)
-        date(record.get("startedAt"))
-        date(record.get("updatedAt"))
-        require(
-            isinstance(record.get("attempts"), list) and len(record["attempts"]) > 0
-        )
-        attempts = set()
-        for attempt in record["attempts"]:
-            require(
-                isinstance(attempt, dict)
-                and isinstance(attempt.get("id"), str)
-                and bool(attempt["id"])
-            )
-            require(attempt["id"] not in attempts)
-            attempts.add(attempt["id"])
-            if record["mode"] == "tapping":
-                date(attempt.get("completedAt"))
-                number(attempt.get("bpm"))
-                require(attempt["bpm"] > 0)
-                if "metronomeEnabled" in attempt:
-                    require(type(attempt["metronomeEnabled"]) is bool)
-                windows = attempt.get("timingWindows", {})
-                number(windows.get("perfectMs"))
-                number(windows.get("hitMs"))
-                require(
-                    0 <= windows["perfectMs"] <= windows["hitMs"]
-                    and windows["hitMs"] > 0
-                )
-                for field in ("targetCount", "hitCount", "missCount", "wrongTapCount"):
-                    count(attempt.get(field))
-                require(
-                    attempt["hitCount"] + attempt["missCount"] == attempt["targetCount"]
-                )
-                require(type(attempt.get("passed")) is bool)
-                require(
-                    not attempt["passed"]
-                    or (attempt["missCount"] == 0 and attempt["wrongTapCount"] == 0)
-                )
-                if "details" in attempt:
-                    details = attempt["details"]
-                    require(
-                        isinstance(details, dict)
-                        and type(details.get("stopped")) is bool
-                        and isinstance(details.get("timingEvents"), list)
-                    )
-                    expanded = [
-                        event
-                        for measure in exercise["measures"]
-                        for element in measure["elements"]
-                        for event in (
-                            element["notes"]
-                            if element["kind"] == "triplet"
-                            else [element]
-                        )
-                    ]
-                    targets = [
-                        index
-                        for index, event in enumerate(expanded)
-                        if event["kind"] == "note" and not event.get("tieFromPrevious")
-                    ]
-                    seen = set()
-                    hits = misses = wrong = 0
-                    for event in details["timingEvents"]:
-                        require(event.get("kind") in ("hit", "miss", "wrongTap"))
-                        if event["kind"] != "wrongTap":
-                            count(event.get("targetIndex"))
-                            count(event.get("eventIndex"))
-                            target = event["targetIndex"]
-                            require(
-                                target < len(targets)
-                                and target not in seen
-                                and targets[target] == event["eventIndex"]
-                            )
-                            seen.add(target)
-                        hits += event["kind"] == "hit"
-                        misses += event["kind"] == "miss"
-                        wrong += event["kind"] == "wrongTap"
-                        if event["kind"] != "miss":
-                            number(event.get("tapOffsetMs"))
-                        if event["kind"] == "hit":
-                            require(event.get("grade") in ("perfect", "early", "late"))
-                            number(event.get("errorMs"))
-                    require(len(seen) == len(targets) == attempt["targetCount"])
-                    require(
-                        (hits, misses, wrong)
-                        == (
-                            attempt["hitCount"],
-                            attempt["missCount"],
-                            attempt["wrongTapCount"],
-                        )
-                    )
-                    require(
-                        attempt["passed"]
-                        == (not details["stopped"] and misses == 0 and wrong == 0)
-                    )
-            else:
-                require("completedAt" in attempt)
-                started = date(attempt.get("startedAt"))
-                completed = attempt.get("completedAt")
-                if completed is not None:
-                    require(date(completed) >= started)
-                require(type(attempt.get("viewedAnswer")) is bool)
-                measures = attempt.get("measures")
-                require(
-                    isinstance(measures, list)
-                    and len(measures) == len(exercise["measures"])
-                )
-                for measure in measures:
-                    count(measure.get("questionPlayCount"))
-                    count(measure.get("verificationCount"))
-                    require(
-                        measure.get("verdict") in ("unchecked", "correct", "incorrect")
-                    )
-                    require(
-                        measure["verdict"] == "unchecked"
-                        or measure["verificationCount"] > 0
-                    )
-                require(
-                    (completed is not None)
-                    == all(m["verdict"] == "correct" for m in measures)
-                )
-                if "playbackSettings" in attempt:
-                    require(isinstance(attempt["playbackSettings"], list))
-                    for setting in attempt["playbackSettings"]:
-                        number(setting.get("bpm"))
-                        require(setting["bpm"] > 0)
-                        require(type(setting.get("metronomeEnabled")) is bool)
-                        count(setting.get("count"))
-                        require(setting["count"] > 0)
-                if "answerMeasures" in attempt:
-                    require(
-                        isinstance(attempt["answerMeasures"], list)
-                        and len(attempt["answerMeasures"]) == len(measures)
-                    )
-                    for measure in attempt["answerMeasures"]:
-                        parse_rhythm_elements(measure, exercise["timeSignature"])
-    return deepcopy(records)
+def _timestamp(value: str) -> str:
+    # 保留客户端的时区和毫秒表示，读回同一条记录时不改变时间字符串。
+    if datetime.fromisoformat(value).tzinfo is None:
+        raise ValueError("记录时间必须包含时区")
+    return value
 
 
-def validate_records(records):
-    """拒绝客户端无法解析的记录，统一转换格式错误并保留原数据。"""
-    try:
-        return _validate_records(records)
-    except (ValueError, TypeError, KeyError, AttributeError, OverflowError):
-        raise ValueError("练习记录格式无效") from None
+Timestamp = Annotated[str, AfterValidator(_timestamp), Field(json_schema_extra={"format": "date-time"})]
+NonBlank = Annotated[str, Field(pattern=r"\S")]
+Count = Annotated[int, Field(ge=0, le=2**53 - 1)]  # 浏览器安全整数范围
+
+
+class PracticeModel(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True, allow_inf_nan=False)
+
+
+class TimingWindows(PracticeModel):
+    perfectMs: float = Field(ge=0)
+    hitMs: PositiveFloat
+
+    @model_validator(mode="after")
+    def check_windows(self) -> Self:
+        if self.perfectMs > self.hitMs:
+            raise ValueError("精准窗口不能大于命中窗口")
+        return self
+
+
+class TargetEvent(PracticeModel):
+    targetIndex: Count
+    eventIndex: Count
+
+
+class Hit(TargetEvent):
+    kind: Literal["hit"]
+    grade: Literal["perfect", "early", "late"]
+    tapOffsetMs: float
+    errorMs: float
+
+
+class Miss(TargetEvent):
+    kind: Literal["miss"]
+
+
+class WrongTap(PracticeModel):
+    kind: Literal["wrongTap"]
+    tapOffsetMs: float
+
+
+TimingEvent = Annotated[Hit | Miss | WrongTap, Field(discriminator="kind")]
+
+
+class TappingDetails(PracticeModel):
+    stopped: bool
+    timingEvents: list[TimingEvent]
+
+
+class TappingAttempt(PracticeModel):
+    id: NonBlank
+    completedAt: Timestamp
+    bpm: PositiveFloat
+    metronomeEnabled: bool | MISSING = MISSING
+    timingWindows: TimingWindows
+    targetCount: Count
+    hitCount: Count
+    missCount: Count
+    wrongTapCount: Count
+    passed: bool
+    details: TappingDetails | MISSING = MISSING
+
+    @model_validator(mode="after")
+    def check_result(self) -> Self:
+        if self.hitCount + self.missCount != self.targetCount:
+            raise ValueError("命中和漏拍总数与目标数不一致")
+        clean = self.missCount == self.wrongTapCount == 0
+        if self.details is MISSING:
+            # 省略明细的记录无法区分全命中后主动停止和自然结束。
+            if self.passed and not clean:
+                raise ValueError("漏拍或误拍时不能通过")
+            return self
+        counts = Counter()
+        for event in self.details.timingEvents:
+            counts[event.kind] += 1
+            if isinstance(event, Hit):
+                grade = "early" if event.errorMs < 0 else "late"
+                if abs(event.errorMs) <= self.timingWindows.perfectMs:
+                    grade = "perfect"
+                if event.grade != grade:
+                    raise ValueError("命中等级与击拍偏差不一致")
+        if (counts["hit"], counts["miss"], counts["wrongTap"]) != (self.hitCount, self.missCount, self.wrongTapCount):
+            raise ValueError("击拍明细与汇总次数不一致")
+        if self.passed != (clean and not self.details.stopped):
+            raise ValueError("通过状态与击拍结果不一致")
+        return self
+
+
+class DictationMeasure(PracticeModel):
+    questionPlayCount: Count
+    verificationCount: Count
+    verdict: Literal["unchecked", "correct", "incorrect"]
+
+    @model_validator(mode="after")
+    def check_verdict(self) -> Self:
+        if self.verdict != "unchecked" and not self.verificationCount:
+            raise ValueError("未验证的小节不能有判定结果")
+        return self
+
+
+class PlaybackSetting(PracticeModel):
+    bpm: PositiveFloat
+    metronomeEnabled: bool
+    count: Count = Field(gt=0)
+
+
+class DictationAttempt(PracticeModel):
+    id: NonBlank
+    startedAt: Timestamp
+    completedAt: Timestamp | None
+    viewedAnswer: bool
+    measures: list[DictationMeasure] = Field(min_length=1)
+    playbackSettings: list[PlaybackSetting] | MISSING = MISSING
+    answerMeasures: list[Elements] | MISSING = MISSING
+
+    @model_validator(mode="after")
+    def check_completion(self) -> Self:
+        if (self.completedAt is not None) != all(m.verdict == "correct" for m in self.measures):
+            raise ValueError("所有小节正确时才完成听写")
+        if self.completedAt and datetime.fromisoformat(self.completedAt) < datetime.fromisoformat(self.startedAt):
+            raise ValueError("完成时间不能早于开始时间")
+        return self
+
+    def check_score(self, exercise: RhythmExercise) -> None:
+        if len(self.measures) != len(exercise.measures):
+            raise ValueError("听写小节数与题目不匹配")
+        if self.answerMeasures is not MISSING:
+            if len(self.answerMeasures) != len(self.measures):
+                raise ValueError("作答小节数与题目不匹配")
+            for elements in self.answerMeasures:
+                measure_ticks(elements, exercise.timeSignature, draft=True)
+
+
+PracticeAttempt = TappingAttempt | DictationAttempt
+
+
+def _tap_targets(exercise: RhythmExercise) -> dict[int, int]:
+    """目标编号只数需要敲击的音，谱面事件编号还包括休止符和延音。"""
+    events = (
+        event for bar in exercise.measures for element in bar.elements
+        for event in (element.notes if isinstance(element, Triplet) else [element])
+    )
+    indices = (
+        i for i, event in enumerate(events)
+        if event.kind == "note" and not (isinstance(event, Note) and event.tieFromPrevious is True)
+    )
+    return dict(enumerate(indices))
+
+
+def check_attempts(exercise: RhythmExercise, attempts: Sequence[PracticeAttempt]) -> None:
+    """创建档案和增量写入共用谱面约束，每批只展开一次击拍目标。"""
+    targets = None
+    for attempt in attempts:
+        if isinstance(attempt, DictationAttempt):
+            attempt.check_score(exercise)
+        elif attempt.details is not MISSING:
+            if targets is None:
+                targets = _tap_targets(exercise)
+            judged = {e.targetIndex: e.eventIndex for e in attempt.details.timingEvents if isinstance(e, TargetEvent)}
+            if attempt.targetCount != len(targets) or judged != targets:
+                raise ValueError("每个击拍目标必须对应谱面上唯一的命中或漏拍")
+
+
+class RecordBase[T: PracticeAttempt](PracticeModel):
+    id: NonBlank
+    source: Literal["preset", "random", "custom", "ai"]
+    exerciseId: NonBlank
+    title: NonBlank
+    exercise: RhythmExercise
+    startedAt: Timestamp
+    updatedAt: Timestamp
+    attempts: list[T] = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def check_attempts(self) -> Self:
+        if len({a.id for a in self.attempts}) != len(self.attempts):
+            raise ValueError("尝试 ID 不能重复")
+        check_attempts(self.exercise, self.attempts)
+        return self
+
+
+class TappingRecord(RecordBase[TappingAttempt]):
+    mode: Literal["tapping"]
+
+
+class DictationRecord(RecordBase[DictationAttempt]):
+    mode: Literal["dictation"]
+
+
+PracticeRecord = Annotated[TappingRecord | DictationRecord, Field(discriminator="mode")]
