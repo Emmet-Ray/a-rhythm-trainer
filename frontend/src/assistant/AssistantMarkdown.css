@@ -1,0 +1,29 @@
+.assistant-markdown { font-size: 16px; line-height: 1.8; overflow-wrap: anywhere; }
+.assistant-markdown :where(p, ul, ol, pre, blockquote, .markdown-table) { margin: 0 0 .85em; }
+.assistant-markdown p { white-space: pre-wrap; }
+.assistant-markdown :is(h2, h3, h4, h5, h6) { margin: 1.25em 0 .5em; font-size: 1.05em; font-weight: 680; line-height: 1.5; }
+.assistant-markdown h2 { font-size: 1.2em; }
+.assistant-markdown :is(ol, ul) { padding-left: 1.55em; }
+.assistant-markdown li { padding-left: .2em; }
+.assistant-markdown li + li { margin-top: .3em; }
+.assistant-markdown li::marker { color: var(--ds-primary); font-weight: 600; }
+.assistant-markdown li > :is(p, ul, ol) { margin: .25em 0; }
+.assistant-markdown .task-list-item { list-style: none; }
+.assistant-markdown input[type="checkbox"] { margin: 0 .4em 0 -1.4em; min-height: 0; accent-color: var(--ds-primary); }
+.assistant-markdown blockquote { padding: .2em 1em; border-left: 3px solid var(--ds-primary); color: var(--ds-muted); }
+.assistant-markdown a { color: var(--ds-primary); text-decoration: underline; text-underline-offset: 3px; }
+.assistant-markdown hr { margin: 1.25em 0; border: 0; border-top: 1px solid var(--ds-line); }
+.assistant-markdown code { font: .91em/1.65 ui-monospace, SFMono-Regular, Consolas, monospace; }
+.assistant-markdown :not(pre) > code { padding: .12em .35em; border-radius: 5px; background: var(--ds-tint); }
+.assistant-markdown pre, .markdown-table { overflow-x: auto; border: 1px solid var(--ds-line); border-radius: 12px; }
+.assistant-markdown pre { background: var(--ds-subtle); padding: 12px 16px; }
+.markdown-table table { width: 100%; border-collapse: collapse; text-align: left; font-size: 15px; line-height: 1.65; }
+.markdown-table :is(th, td) { padding: 9px 14px; min-width: 6em; }
+.markdown-table th { background: var(--ds-subtle); font-weight: 600; }
+.markdown-table td { border-top: 1px solid var(--ds-line); }
+@media (max-width: 540px) {
+  .markdown-table table { font-size: 14px; }
+  .markdown-table :is(th, td) { min-width: 4.4em; padding: 8px 6px; }
+}
+.assistant-markdown > :first-child { margin-top: 0; }
+.assistant-markdown > :last-child, .assistant-markdown blockquote > :last-child { margin-bottom: 0; }

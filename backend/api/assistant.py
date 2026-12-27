@@ -3,15 +3,18 @@
 import logging
 import os
 import sqlite3
+from collections.abc import Iterable
 from datetime import UTC, datetime
-from functools import partial
+from itertools import groupby
 from typing import Annotated
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
-from pydantic_ai import Agent, AgentRunResult, Conversation, UserError, UserPromptPart
+from pydantic_ai import Agent, AgentRunResult, Conversation, RunUsage, UserError, UserPromptPart
 from pydantic_ai.conversation_store import ConversationStore
+from pydantic_ai.messages import ModelMessage, ModelResponse
 from pydantic_ai.ui.vercel_ai import VercelAIAdapter
+from pydantic_ai.ui.vercel_ai.response_types import MessageMetadataChunk
 
 from api.dependencies import DatabaseEngine, get_conversation_store
 from api.http_policy import OriginCheckedRoute
@@ -31,6 +34,30 @@ class ConversationSummary(BaseModel):
     id: str
     title: str
     created_at: datetime = Field(serialization_alias="createdAt")
+
+
+def _token_metadata(messages: Iterable[ModelMessage]):
+    # Harness 的 result.usage 包含历史用量。流式回复和历史都只汇总本轮的模型请求。
+    usage = RunUsage()
+    cached_input: int | None = 0
+    for message in messages:
+        if isinstance(message, ModelResponse):
+            request = message.usage
+            if not request.total_tokens:
+                return {}
+            usage.incr(request)
+            # DeepSeek 可单独上报命中数。框架的默认 0 无法区分未上报和零命中。
+            hits = request.details.get("prompt_cache_hit_tokens", request.cache_read_tokens or None)
+            if cached_input is not None:
+                cached_input = cached_input + hits if hits is not None and 0 <= hits <= request.input_tokens else None
+    if not usage.total_tokens:
+        return {}
+    tokens = {"inputTokens": usage.input_tokens, "outputTokens": usage.output_tokens}
+    if cached_input is not None:
+        tokens["cachedInputTokens"] = cached_input
+    if usage.output_reasoning_tokens:
+        tokens["reasoningTokens"] = usage.output_reasoning_tokens
+    return {"usage": tokens}
 
 
 async def _initialize_conversation(
@@ -70,14 +97,18 @@ async def chat(
     conversation_store: ConversationStore = Depends(get_conversation_store),
 ):
     # "new" 仅标识尚未保存的聊天，正式 ID 始终由 Pydantic AI 分配。
-    on_complete = None
+    created_at = None
     if conversation_id == "new":
         conversation_id = Conversation().conversation_id
-        on_complete = partial(
-            _initialize_conversation, conversation_store=conversation_store, created_at=datetime.now(UTC)
-        )
+        created_at = datetime.now(UTC)
     elif await conversation_store.read_record(conversation_id) is None:
         raise HTTPException(404, "会话不存在。")
+
+    async def on_complete(result: AgentRunResult[str]):
+        if created_at is not None:
+            await _initialize_conversation(result, conversation_store=conversation_store, created_at=created_at)
+        if metadata := _token_metadata(result.new_messages()):
+            yield MessageMetadataChunk(message_metadata=metadata)
 
     return await VercelAIAdapter.dispatch_request(
         request,
@@ -111,9 +142,16 @@ async def get_conversation(
     entries = await conversation_store.load_entries(conversation_id)
     if not entries:
         raise HTTPException(404, "会话不存在。")
+    messages = [entry.message for entry in entries]
+    # 工具调用和纠错会产生多条响应，只在本轮最后一条上展示合计。
+    for _, turn in groupby(messages, key=lambda message: message.run_id):
+        turn_messages = list(turn)
+        last = turn_messages[-1]
+        if isinstance(last, ModelResponse) and (metadata := _token_metadata(turn_messages)):
+            last.metadata = {**(last.metadata or {}), **metadata}
     return {
         "headId": entries[-1].id,
-        "messages": VercelAIAdapter.dump_messages([entry.message for entry in entries], sdk_version=7),
+        "messages": VercelAIAdapter.dump_messages(messages, sdk_version=7),
     }
 
 

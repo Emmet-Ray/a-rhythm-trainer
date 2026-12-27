@@ -84,6 +84,8 @@ npm run preview
 | 修改范围 | 回归入口 |
 | --- | --- |
 | 节奏助手、新建与切换对话、缓存、流式回复、刷新恢复与追问 | `chat.js`（使用下方的模拟模型） |
+| 助手消息排版、复制、长回复滚动与历史恢复 | `chat-markdown.js`（使用下方的模拟模型） |
+| 每轮 token 用量、重新生成、一键换题、停止与失败恢复、缓存和续聊 | `chat-regenerate.js`（使用下方的模拟模型） |
 | 停止生成、提交失败与手动重试、断线和保存确认 | `chat.js`、`chat-recovery.js`（使用下方的模拟模型） |
 | 助手出题、谱面预览、试听、悬浮练习、编辑保护、保存副本、听写、成绩追问与纠错 | `chat-exercises.js`（使用下方的模拟模型） |
 | 出题占位、校验重试、预览与保存时序、失败和停止后的卡片清理 | `chat-streaming.js`（使用下方的模拟模型） |
@@ -124,7 +126,7 @@ ALLOWED_ORIGINS=http://127.0.0.1:5187 \
 uv run --locked --no-env-file uvicorn main:app --host 127.0.0.1 --port 8017
 ```
 
-运行 `chat.js`、`chat-recovery.js`、`chat-exercises.js`、`chat-streaming.js` 和 `conversation-actions.js` 时使用全新浏览器上下文。将上面命令中的 `main:app` 替换为 `tests.test_chat:create_chat_app --factory`，通过真实聊天接口调用模拟模型，无需密钥。
+运行 `chat.js`、`chat-*.js` 和 `conversation-actions.js` 时使用全新浏览器上下文。将上面命令中的 `main:app` 替换为 `tests.test_chat:create_chat_app --factory`，通过真实聊天接口调用模拟模型，无需密钥。
 
 另一个终端在 `frontend/` 执行 `BACKEND_URL=http://127.0.0.1:8017 npm run dev -- --port 5187 --strictPort`，打开该来源后运行相关脚本。
 运行前核对脚本中的页面地址和接口模拟，固定地址须指向测试来源。

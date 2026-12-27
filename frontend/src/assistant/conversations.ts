@@ -26,7 +26,13 @@ export type AssistantExercise = ExerciseDraft & { id: string };
 type ExerciseTool = { input: ExerciseDraft; output: AssistantExercise };
 type PracticeHistoryTool = { input: { exercise_id?: string | null; page?: number }; output: unknown };
 
-export type Message = UIMessage<unknown, {
+export type TokenUsage = {
+  inputTokens: number;
+  outputTokens: number;
+  cachedInputTokens?: number;
+  reasoningTokens?: number;
+};
+export type Message = UIMessage<{ usage?: TokenUsage }, {
   "conversation-saved": SavedTurn;
 }, { create_rhythm_exercise: ExerciseTool; get_practice_history: PracticeHistoryTool }> & { notice?: TurnNotice };
 type Conversation = { id: string; headId: string; messages: Message[] };
@@ -115,6 +121,7 @@ export function useConversationChat(active: boolean, conversationId: string | un
     staleTime: Infinity,
   });
   const outcome = useRef<{ id: string; headId: string } | TurnNotice | null>(null);
+  const beforeRegeneration = useRef<Message[] | null>(null);
   const [turnSaved, setTurnSaved] = useState(false);
   const chat = useChat<Message>({
     id: history.data?.id ?? "new",
@@ -136,21 +143,28 @@ export function useConversationChat(active: boolean, conversationId: string | un
       // 保存事件先于标题写入。等流结束再刷新列表，只缓存已确认保存的这一轮。
       const turn = outcome.current;
       outcome.current = null;
+      const original = beforeRegeneration.current;
+      beforeRegeneration.current = null;
       if (!turn || "kind" in turn) {
         const notice: TurnNotice = isAbort ? { kind: "stopped", text: "已停止生成" }
           : isDisconnect ? unconfirmed : turn ?? unconfirmed;
+        // regenerate 会先移除原答案。没有收到保存确认时，恢复整轮（包括工具卡片）。
+        const visible = original ?? messages;
         // 提示仅附在本地这轮的末条消息上。重试替换原提问时，SDK 会一起移除它。
-        const last = messages.at(-1);
-        if (last) chat.setMessages([...messages.slice(0, -1), { ...last, notice }]);
+        const last = visible.at(-1);
+        if (last) chat.setMessages([...visible.slice(0, -1), { ...last, notice }]);
         if (notice.kind === "unconfirmed" && !conversationId) {
           void client.invalidateQueries({ queryKey: conversationList.queryKey });
         }
         return;
       }
       const { id, headId } = turn;
-      client.setQueryData<Conversation>(conversationKey(id), previous => ({
-        id, headId, messages: [...(previous?.messages ?? []), ...messages.slice(-2)],
-      }));
+      client.setQueryData<Conversation>(conversationKey(id), previous => {
+        const saved = previous?.messages ?? [];
+        // 历史中的卡片和文字可能是多条 assistant 消息，按提问确定替换范围。
+        const end = original ? saved.findLastIndex(message => message.role === "user") : saved.length;
+        return { id, headId, messages: [...saved.slice(0, end), ...messages.slice(-2)] };
+      });
       if (!conversationId) {
         void client.invalidateQueries({ queryKey: conversationList.queryKey });
         onCreated(id);
@@ -161,5 +175,10 @@ export function useConversationChat(active: boolean, conversationId: string | un
     setTurnSaved(false);
     return chat.sendMessage({ text, messageId }, { body: { pydanticAiEntryId: history.data?.headId } });
   }
-  return { chat, history, sendQuestion, turnSaved };
+  function regenerateReply(questionId: string) {
+    beforeRegeneration.current = chat.messages;
+    setTurnSaved(false);
+    return chat.regenerate({ messageId: questionId, body: { pydanticAiEntryId: history.data?.headId } });
+  }
+  return { chat, history, sendQuestion, regenerateReply, turnSaved };
 }

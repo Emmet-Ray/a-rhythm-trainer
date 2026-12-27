@@ -1,19 +1,16 @@
 import { useNavigationType } from "react-router";
 import { messageText, useConversationChat } from "./conversations";
-import { ArrowUp, Ear, Hand, Music2, Square } from "lucide-react";
-import { Fragment, useContext, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { ArrowDown, ArrowUp, RefreshCw, Square } from "lucide-react";
+import { Fragment, Suspense, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { conversationPath, VisitsContext } from "../navigation/usePageNavigation";
-import { MessageParts } from "./MessageParts";
+import { preloadable } from "../navigation/preloadable";
 import ConversationSidebar from "./ConversationSidebar";
 import { LoadingPlaceholder } from "../ui/LoadingPlaceholder";
 import BrandMark from "../brand/BrandMark";
 import "./Assistant.css";
 
-const prompts = [
-  { icon: Hand, text: "出一道击拍题" },
-  { icon: Music2, text: "切分音怎么数？" },
-  { icon: Ear, text: "出一道听写题" },
-];
+const messageModule = preloadable(() => import("./MessageParts"));
+const MessageParts = messageModule.Component;
 
 interface AssistantProps {
   active: boolean;
@@ -23,23 +20,31 @@ interface AssistantProps {
 
 export default function Assistant({ active, conversationId, onCreated }: AssistantProps) {
   const visits = useContext(VisitsContext);
-  const { chat, history, sendQuestion, turnSaved } = useConversationChat(active, conversationId, onCreated);
+  const { chat, history, sendQuestion, regenerateReply, turnSaved } = useConversationChat(active, conversationId, onCreated);
   const { messages, status, stop } = chat;
+  const lastQuestion = messages.findLast(message => message.role === "user");
   const savedIds = useMemo(() => new Set(history.data?.messages.map(message => message.id)), [history.data]);
   const [draft, setDraft] = useState("");
   const input = useRef<HTMLTextAreaElement>(null);
   const log = useRef<HTMLDivElement>(null);
   const turns = useRef<HTMLDivElement>(null);
-  const follow = useRef(true);
+  const [following, setFollowing] = useState(true);
   const busy = status === "submitted" || status === "streaming";
   const empty = messages.length === 0;
   const navigation = useNavigationType();
   const [draftId, setDraftId] = useState(conversationId);
   if (draftId !== conversationId) {
     // 首轮保存只补上地址，保留生成期间输入的下一句（包括正在其他栏目时）。
-    if (draftId || (active && navigation !== "REPLACE")) setDraft("");
+    if (draftId || (active && navigation !== "REPLACE")) {
+      setDraft("");
+      setFollowing(true);
+    }
     setDraftId(conversationId);
   }
+
+  useEffect(() => {
+    if (active && conversationId) void messageModule.preload();
+  }, [active, conversationId]);
 
   useLayoutEffect(() => {
     if (busy) return visits?.protectConversation(conversationPath(conversationId));
@@ -47,22 +52,21 @@ export default function Assistant({ active, conversationId, onCreated }: Assista
 
   useLayoutEffect(() => {
     const viewport = log.current;
-    if (!viewport || !turns.current) return;
-    follow.current = true;
+    if (!viewport || !turns.current || !following) return;
     // 工具卡片和谱面按需加载，消息流结束后内容还可能变高。
     const observer = new ResizeObserver(() => {
-      if (follow.current) viewport.scrollTop = viewport.scrollHeight;
+      viewport.scrollTop = viewport.scrollHeight;
     });
     observer.observe(turns.current);
     observer.observe(viewport);
     return () => observer.disconnect();
-  }, [active, conversationId, empty]);
+  }, [active, conversationId, empty, following]);
 
   if (!active) return null;
 
   function send(text = draft.trim(), messageId?: string) {
     if (!text || busy) return;
-    follow.current = true;
+    setFollowing(true);
     void sendQuestion(text, messageId);
     if (!messageId) setDraft("");
     input.current?.focus();
@@ -70,8 +74,13 @@ export default function Assistant({ active, conversationId, onCreated }: Assista
 
   function retryLastQuestion() {
     // 失败的轮次不在服务端历史中，不能用 regenerate。
-    const question = messages.findLast(message => message.role === "user");
-    if (question) send(messageText(question), question.id);
+    if (lastQuestion) send(messageText(lastQuestion), lastQuestion.id);
+  }
+
+  function regenerateLastReply() {
+    if (!lastQuestion) return;
+    setFollowing(true);
+    void regenerateReply(lastQuestion.id);
   }
 
   function resetNewChat() {
@@ -93,33 +102,42 @@ export default function Assistant({ active, conversationId, onCreated }: Assista
         </div>)}
       {!waitingForHistory && <>
         {empty ? <header className="assistant-welcome">
-          <BrandMark />
+          <div className="welcome-beats"><BrandMark /></div>
           <h1>今天想练什么节奏？</h1>
         </header> : (
           <div className="assistant-log" role="log" aria-label="对话" ref={log}
             onScroll={({ currentTarget: el }) => {
-              follow.current = el.scrollHeight - el.clientHeight - el.scrollTop < 48;
+              setFollowing(el.scrollHeight - el.clientHeight - el.scrollTop < 48);
             }}>
             <div ref={turns}>
-              {messages.map(message => {
-                const latest = message === messages.at(-1);
-                const notice = message.notice;
-                return <Fragment key={message.id}>
-                  <MessageParts message={message} streaming={latest && busy}
-                    saved={savedIds.has(message.id) || (latest && turnSaved)} />
-                  {notice && <div className="turn-notice">
-                    <span role={!latest || notice.kind === "stopped" ? "status" : "alert"}>{notice.text}</span>
-                    {latest && !busy && notice.kind === "retry" &&
-                      <button type="button" onClick={retryLastQuestion}>重试</button>}
-                  </div>}
-                </Fragment>;
-              })}
+              <Suspense fallback={<LoadingPlaceholder label="正在加载消息…" />}>
+                {messages.map(message => {
+                  const latest = message === messages.at(-1);
+                  const notice = message.notice;
+                  const saved = savedIds.has(message.id);
+                  const canRegenerate = latest && !busy && saved && message.role === "assistant" && notice?.kind !== "unconfirmed";
+                  return <Fragment key={message.id}>
+                    <MessageParts message={message} streaming={latest && busy}
+                      saved={saved || (latest && turnSaved)}>
+                      {canRegenerate && <button type="button" onClick={regenerateLastReply} title="重新生成" aria-label="重新生成">
+                        <RefreshCw size={16} />
+                      </button>}
+                    </MessageParts>
+                    {notice && <div className="turn-notice">
+                      <span role={!latest || notice.kind === "stopped" ? "status" : "alert"}>{notice.text}</span>
+                      {latest && !busy && !saved && notice.kind === "retry" &&
+                        <button type="button" onClick={retryLastQuestion}>重试</button>}
+                    </div>}
+                  </Fragment>;
+                })}
+              </Suspense>
               {status === "submitted" && <p role="status">正在回复…</p>}
             </div>
           </div>
         )}
         <form className="assistant-composer" onSubmit={event => { event.preventDefault(); send(); }}>
-          <textarea ref={input} aria-label="消息" rows={2} placeholder="问一个节奏问题…"
+          <textarea ref={input} aria-label="消息" rows={1} placeholder={empty ? "问个节奏问题，或让我出一道练习题…" : "继续提问…"}
+            onFocus={() => { void messageModule.preload(); }}
             value={draft} onChange={event => setDraft(event.target.value)}
             onKeyDown={event => {
               if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing && event.keyCode !== 229) {
@@ -127,23 +145,16 @@ export default function Assistant({ active, conversationId, onCreated }: Assista
                 send();
               }
             }} />
-          <div>
-            <span>回复完成后自动保存</span>
-            {busy
-              ? <button type="button" aria-label="停止生成" onClick={event => {
-                // 停止后 React 会在本次点击结束前将同一按钮切回 submit，避免误发下一句。
-                event.preventDefault();
-                void stop();
-              }}><Square size={16} fill="currentColor" /></button>
-              : <button type="submit" aria-label="发送" disabled={!draft.trim()}><ArrowUp size={22} /></button>}
-          </div>
+          {!empty && !following && <button type="button" className="jump-latest" aria-label="回到最新消息"
+            title="回到最新消息" onClick={() => setFollowing(true)}><ArrowDown size={19} /></button>}
+          {busy
+            ? <button type="button" aria-label="停止生成" title="停止生成" onClick={event => {
+              // 停止后 React 会在本次点击结束前将同一按钮切回 submit，避免误发下一句。
+              event.preventDefault();
+              void stop();
+            }}><Square size={16} fill="currentColor" /></button>
+            : <button type="submit" aria-label="发送" title="发送 (Enter)" disabled={!draft.trim()}><ArrowUp size={22} /></button>}
         </form>
-        {empty && <div className="assistant-prompts">
-          {prompts.map(({ icon: Icon, text }) =>
-            <button key={text} type="button" onClick={() => { setDraft(text); input.current?.focus(); }}>
-              <Icon size={17} aria-hidden="true" />{text}
-            </button>)}
-        </div>}
       </>}
     </section>
   </div>;

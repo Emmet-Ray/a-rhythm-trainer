@@ -20,7 +20,7 @@ async page => {
   const dialog = page.getByRole("dialog", { name: "练习", exact: true });
   const start = button(tapping, "开始击拍");
   const close = button(dialog, "关闭练习");
-  await button(page, "出一道击拍题").click();
+  await input.fill("出一道击拍题");
   await input.press("Enter");
   await tapping.locator(".vf-notehead").first().waitFor();
   await page.waitForURL("**/chat/*");
@@ -91,7 +91,7 @@ async page => {
   await button(tapping, "跳到小节 2").click({ timeout: 3000 });
   await tapping.getByRole("group", { name: "第 2 小节谱面" }).waitFor({ timeout: 3000 });
   check(page.url() === chatUrl && !await dialog.count(), "刷新恢复对话，不重开弹窗");
-  check(await log.locator("article, p[data-role]").evaluateAll(nodes => nodes.map(n => n.tagName).join()) === "P,ARTICLE,P,P,ARTICLE,P", "恢复消息顺序");
+  check(await log.locator("article, [data-role] p").evaluateAll(nodes => nodes.map(n => n.tagName).join()) === "P,ARTICLE,P,P,ARTICLE,P", "恢复消息顺序");
   await input.fill("我刚才练得怎么样？");
   await input.press("Enter");
   const analysis = log.getByText("这次听写看过答案。", { exact: true });

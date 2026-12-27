@@ -3,12 +3,12 @@ import json
 
 import pytest
 from fastapi.testclient import TestClient
-from pydantic_ai import Tool, ToolReturnPart
+from pydantic_ai import ModelResponse, RequestUsage, Tool, ToolReturnPart
 from pydantic_ai.models.function import DeltaToolCall, FunctionModel
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
-from api.assistant import get_rhythm_agent
+from api.assistant import _token_metadata, get_rhythm_agent
 from assistant import create_rhythm_agent, create_rhythm_exercise
 from main import create_app
 
@@ -152,6 +152,49 @@ def test_follow_up_uses_stored_history_and_only_saves_completed_turns(client):
     assert saved["headId"] != first["headId"]
     follow_up("过期页面", "4")
     assert client.get(url).json() == saved
+
+
+def test_token_usage_is_reported_once_per_turn_in_stream_and_history(client):
+    first = client.post(CHAT_URL, json=submit("切分音"))
+    conversation_id = saved_id(first)
+    second = client.post(CHAT_URL, json=submit("先出一道缺拍的题", "2", conversation_id))
+
+    def streamed_usage(response):
+        usage, = [event["messageMetadata"]["usage"] for event in stream_events(response, "message-metadata")
+                  if "usage" in event["messageMetadata"]]
+        return usage
+
+    # 用模拟模型实际记录的用量核对纠错、重新出题、最终回答这三次请求。
+    entries = client.portal.call(client.app.state.resources.conversation_store.load_entries, conversation_id)
+    requests = [entry.message.usage for entry in entries if entry.message.kind == "response"]
+    assert len(requests) == 4
+    assert streamed_usage(second) == {
+        "inputTokens": sum(r.input_tokens for r in requests[1:]),
+        "outputTokens": sum(r.output_tokens for r in requests[1:]),
+    }
+    messages = client.get(f"{CONVERSATIONS_URL}/{conversation_id}").json()["messages"]
+    assert [(i, m["metadata"]["usage"]) for i, m in enumerate(messages) if "usage" in m["metadata"]] == [
+        (1, streamed_usage(first)), (len(messages) - 1, streamed_usage(second)),
+    ]
+
+
+def test_cache_and_reasoning_tokens_are_subtotals():
+    first = ModelResponse(parts=[], usage=RequestUsage(
+        input_tokens=100, output_tokens=20, cache_read_tokens=60,
+        details={"prompt_cache_hit_tokens": 60}, output_reasoning_tokens=12,
+    ))
+    second = ModelResponse(parts=[], usage=RequestUsage(
+        input_tokens=200, output_tokens=30, details={"prompt_cache_hit_tokens": 0},
+    ))
+    assert _token_metadata([first, second])["usage"] == {
+        "inputTokens": 300, "outputTokens": 50, "cachedInputTokens": 60, "reasoningTokens": 12,
+    }
+    assert _token_metadata([second])["usage"]["cachedInputTokens"] == 0
+    deepseek = ModelResponse(parts=[], usage=RequestUsage(input_tokens=100, details={"prompt_cache_hit_tokens": 40}))
+    standard = ModelResponse(parts=[], usage=RequestUsage(input_tokens=200, cache_read_tokens=80))
+    assert _token_metadata([deepseek, standard])["usage"]["cachedInputTokens"] == 120
+    unknown = ModelResponse(parts=[], usage=RequestUsage(input_tokens=80, output_tokens=20))
+    assert "cachedInputTokens" not in _token_metadata([first, unknown])["usage"]
 
 
 def test_invalid_chat_request(client):

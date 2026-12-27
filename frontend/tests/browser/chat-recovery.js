@@ -56,7 +56,7 @@ async page => {
   await fail("网络中断", route => route.abort(), "无法确认");
   check(await retry.count() === 0, "断线后不可直接重试");
   await page.reload();
-  await input.waitFor();
+  await log.getByRole("paragraph").nth(3).waitFor({ timeout: 5000 });
   check(await log.getByRole("paragraph").count() === 4, "刷新后应只恢复两轮成功问答");
   check(await log.getByRole("alert").count() === 0, "本地错误提示不能写入历史");
   return "首轮与追问重试、保留草稿、HTTP 与流式错误、缺少确认、断线及持久化通过";

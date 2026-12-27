@@ -26,8 +26,7 @@ async page => {
   };
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto(new URL("/", page.url()).href);
-  await page.getByRole("button", { name: "切分音怎么数？" }).click();
-  check(await input.inputValue() === "切分音怎么数？", "示例问题应可编辑");
+  await input.fill("切分音怎么数？");
   await input.press("Shift+Enter");
   check((await input.inputValue()).includes("\n"), "Shift+Enter 应换行");
   await input.dispatchEvent("keydown", { key: "Enter", isComposing: true });
@@ -148,7 +147,7 @@ async page => {
   check(!/慢速回复|模拟失败/.test(await log.innerText()), "缓存只能保留成功的轮次");
   check(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "手机页面溢出");
   await page.reload();
-  await input.waitFor();
+  await replies.nth(2).waitFor({ timeout: 5000 });
   check(await replies.count() === 3, "刷新后应恢复三轮成功的问答，且没有重复");
   const saved = await log.innerText();
   check(!/第一拍|慢速回复|模拟失败/.test(saved), "停止或失败的轮次不应持久化");
