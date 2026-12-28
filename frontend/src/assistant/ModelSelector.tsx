@@ -1,20 +1,36 @@
 import * as Popover from "@radix-ui/react-popover";
 import { Command } from "cmdk";
-import { Check, ChevronDown, X } from "lucide-react";
+import { ArrowUpRight, Check, ChevronDown, RefreshCw, X } from "lucide-react";
 import { useRef, useState } from "react";
+import { Link } from "react-router";
+import { AsyncStatus } from "../ui/AsyncStatus";
 import { modelServices, type AssistantModel } from "../api/assistantModels";
 
 type Props = {
   models: AssistantModel[];
   selected?: AssistantModel;
+  loading: boolean;
+  failed: boolean;
+  onRetry: () => void;
   requiresImages: boolean;
   onSelect: (id: string) => void;
 };
 
-export default function ModelSelector({ models, selected, requiresImages, onSelect }: Props) {
+export default function ModelSelector({ models, selected, loading, failed, onRetry, requiresImages, onSelect }: Props) {
   const [open, setOpen] = useState(false);
   const [keyboard, setKeyboard] = useState(false);
   const search = useRef<HTMLInputElement>(null);
+
+  if (!models.length) {
+    if (loading) return <AsyncStatus pending className="assistant-model-skeleton" label="正在加载模型列表" />;
+    if (failed) return <button type="button" className="assistant-model-trigger" onClick={onRetry}
+      aria-label="模型加载失败，点击重试" title="重新加载模型列表">
+      <span>加载失败</span><RefreshCw size={14} aria-hidden="true" />
+    </button>;
+    return <Link className="assistant-model-trigger" to="/settings?category=assistant">
+      <span>配置模型</span><ArrowUpRight size={15} aria-hidden="true" />
+    </Link>;
+  }
 
   return <Popover.Root open={open} onOpenChange={value => { setOpen(value); setKeyboard(false); }}>
     <Popover.Trigger className="assistant-model-trigger" title="选择模型"
@@ -34,6 +50,9 @@ export default function ModelSelector({ models, selected, requiresImages, onSele
           <h2>选择模型</h2>
           <Popover.Close aria-label="关闭模型选择"><X size={18} /></Popover.Close>
         </div>
+        {!selected && <p className="model-note">
+          上次使用的模型不可用，请重新选择。 <Link to="/settings?category=assistant">前往设置</Link>
+        </p>}
         <Command label="搜索模型" loop>
           <Command.Input ref={search} placeholder="搜索模型" onValueChange={() => setKeyboard(true)} />
           <Command.List aria-label="可用模型">

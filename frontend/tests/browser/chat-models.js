@@ -17,7 +17,38 @@ async page => {
     await page.getByRole("option", { name }).click();
     await waitModel(name);
   }
-  await page.goto(new URL("/", page.url()).href);
+  const home = new URL("/", page.url()).href;
+  const catalog = "**/api/assistant/models";
+  const composer = page.locator(".assistant-composer");
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    let release;
+    const gate = new Promise(resolve => { release = resolve; });
+    await page.route(catalog, async route => {
+      await gate;
+      await route.fulfill({ status: 503 });
+    }, { times: 1 });
+    await page.goto(home);
+    await composer.getByRole("status").filter({ hasText: "正在加载模型列表" }).waitFor({ timeout: 3000 });
+    await input.fill("加载时可以先写问题");
+    const bounds = async () => JSON.stringify([await composer.boundingBox(), await input.boundingBox()]);
+    const loading = await bounds();
+    check(await button("发送").isDisabled(), "未加载模型时禁止发送");
+    release();
+    const retry = button("模型加载失败，点击重试");
+    await retry.waitFor({ timeout: 3000 });
+    check(await bounds() === loading, "失败重试入口不改变输入框布局");
+    await retry.click();
+    await waitModel("deepseek:deepseek-flash");
+    check(await bounds() === loading, "加载完成后输入框位置与尺寸保持稳定");
+    check(await input.inputValue() === "加载时可以先写问题" && !sent.length, "重试保留草稿且不会发送");
+  }
+  await page.route(catalog, route => route.fulfill({ json: { models: [], providers: {}, deepSeekKeySource: null } }), { times: 1 });
+  await page.goto(home);
+  await composer.getByRole("link", { name: "配置模型" }).click();
+  await page.waitForURL("**/settings?category=assistant");
+  await page.setViewportSize({ width: 1280, height: 844 });
+  await page.goto(home);
   await model.click();
   const picker = page.getByRole("dialog", { name: "选择模型" });
   const search = picker.getByPlaceholder("搜索模型");
@@ -58,11 +89,15 @@ async page => {
     await route.fulfill({ response, json: data });
   });
   await page.goto(first);
-  await page.getByText("上次使用的模型不可用", { exact: false }).waitFor();
+  await waitModel("选择模型");
+  await replyModel.waitFor();
   check(await replyModel.textContent() === codex, "模型不可用时仍显示已保存的模型 ID");
   await input.fill("继续");
   check(await button("发送").isDisabled(), "历史模型不可用时不能静默更换提供商");
-  await choose(pro);
+  await model.click();
+  await picker.getByText("上次使用的模型不可用", { exact: false }).waitFor();
+  await picker.getByRole("option", { name: pro }).click();
+  await waitModel(pro);
   check(await button("发送").isEnabled(), "重新选择模型后应能发送");
   await page.unroute("**/api/assistant/models");
   await page.route("**/api/assistant/conversations/*", async route => {
@@ -139,5 +174,5 @@ async page => {
   await button("管理 DeepSeek").click();
   await button("刷新模型列表").waitFor();
   check(await button("移除 API Key").count() === 0, "不能用设置页清除进程环境变量");
-  return "模型选择、重新生成、历史与偏好、失效保护、窄屏密钥保存和清除通过";
+  return "原位加载和重试、配置入口、模型选择、重新生成、历史与偏好、失效保护、窄屏密钥保存和清除通过";
 }

@@ -1,6 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
 import { assistantModels } from "../api/assistantModels";
-import { Link } from "react-router";
 import { isFileUIPart } from "ai";
 import { messageText, useConversationChat } from "./conversations";
 import { scoreImageTypes, scoreImages, type ScoreAttachment } from "./scoreImage";
@@ -97,7 +96,7 @@ export default function Assistant({ route }: { route: ConversationRoute }) {
 
   if (!active) return null;
 
-  const catalogError = available.data && Object.values(available.data.providers).some(status => status !== "ready");
+  const catalogError = available.isError || Object.values(available.data?.providers ?? {}).some(status => status !== "ready");
   const canReply = !!model && (model.supportsImages || !hasSavedImages);
   const canRetry = canReply && (model.supportsImages || !lastQuestion?.parts.some(isFileUIPart));
   const incompatible = model && !model.supportsImages && (hasSavedImages || scores.files.length > 0);
@@ -175,11 +174,7 @@ export default function Assistant({ route }: { route: ConversationRoute }) {
           </div>
         )}
         <form className="assistant-composer" onSubmit={event => { event.preventDefault(); send(); }}>
-          {available.isPending ? <div className="model-note" role="status">正在读取模型列表…</div>
-            : available.isError || (catalogError && !model) ? <div className="model-note" role="alert">无法更新模型列表，<Link to="/settings?category=assistant">前往设置刷新</Link></div>
-            : available.data && !model ? <div className="model-note" role="status">
-              {models.length ? "上次使用的模型不可用，请重新选择。" : "还没有可用模型。"} <Link to="/settings?category=assistant">前往设置</Link>
-            </div> : incompatible && <div className="model-note" role="status">此对话包含谱图，请切换到支持图片的模型。</div>}
+          {incompatible && <div className="model-note" role="status">此对话包含谱图，请切换到支持图片的模型。</div>}
           {scores.attachments.length > 0 && <div className="score-attachments">
             {scores.attachments.map((item, index) => <div className="score-attachment" key={index}>
               {item.type === "ready" ? <ScoreThumbnail file={item.file} images={scores.files} alt={`待发送的谱图 ${index + 1}`} /> :
@@ -217,12 +212,15 @@ export default function Assistant({ route }: { route: ConversationRoute }) {
                 send();
               }
             }} />
-          {models.length > 0 && <ModelSelector models={models} selected={model}
-            requiresImages={hasSavedImages || (busy && !!lastQuestion?.parts.some(isFileUIPart))} onSelect={id => {
-              updateDraft(current => ({ ...current, model: id }));
-              setPreference(id);
-              try { localStorage.setItem(preferenceKey, id); } catch { /* 仅在当前页面记住选择。 */ }
-            }} />}
+          <div className="assistant-model-slot">
+            <ModelSelector models={models} selected={model} loading={available.isFetching}
+              failed={catalogError} onRetry={() => void available.refetch()}
+              requiresImages={hasSavedImages || (busy && !!lastQuestion?.parts.some(isFileUIPart))} onSelect={id => {
+                updateDraft(current => ({ ...current, model: id }));
+                setPreference(id);
+                try { localStorage.setItem(preferenceKey, id); } catch { /* 仅在当前页面记住选择。 */ }
+              }} />
+          </div>
           {!empty && !following && <button type="button" className="jump-latest" aria-label="回到最新消息"
             title="回到最新消息" onClick={() => setFollowing(true)}><ArrowDown size={19} /></button>}
           {busy
