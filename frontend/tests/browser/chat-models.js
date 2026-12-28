@@ -6,6 +6,7 @@ async page => {
     if (new URL(request.url()).pathname === "/api/assistant/chat") sent.push(request.postDataJSON());
   });
   const model = page.getByRole("button", { name: /^对话模型/ });
+  const replyModel = page.getByRole("log").locator(".reply-model");
   const input = page.getByRole("textbox", { name: "消息" });
   const button = name => page.getByRole("button", { name, exact: true });
   const pro = "deepseek:deepseek-v4-pro";
@@ -39,12 +40,15 @@ async page => {
   await waitModel(pro);
   check(sent.at(-1).model === pro, "提交应携带所选模型");
   await choose(codex);
+  check(await replyModel.textContent() === pro, "切换模型不应改写已有回复的模型");
   await button("重新生成").click();
   await button("重新生成").waitFor();
   check(sent.at(-1).model === codex && sent.at(-1).trigger === "regenerate-message", "重新生成使用新模型");
   await choose(pro);
+  check(await replyModel.textContent() === codex, "重新生成后应显示新回复使用的模型");
   await page.reload();
   await waitModel(codex);
+  check(await replyModel.textContent() === codex, "刷新后保留本轮模型");
   await page.getByRole("link", { name: "新对话", exact: true }).click();
   await waitModel(pro);
   await page.route("**/api/assistant/models", async route => {
@@ -55,6 +59,7 @@ async page => {
   });
   await page.goto(first);
   await page.getByText("上次使用的模型不可用", { exact: false }).waitFor();
+  check(await replyModel.textContent() === codex, "模型不可用时仍显示已保存的模型 ID");
   await input.fill("继续");
   check(await button("发送").isDisabled(), "历史模型不可用时不能静默更换提供商");
   await choose(pro);
@@ -69,6 +74,7 @@ async page => {
   await page.reload();
   await input.fill("继续");
   await waitModel("选择模型");
+  check(await replyModel.count() === 0, "历史未记录模型时不应推测回复来源");
   check(await button("发送").isDisabled(), "历史未记录模型时不能自动选用列表首项");
   await page.unroute("**/api/assistant/conversations/*");
   await page.setViewportSize({ width: 390, height: 844 });

@@ -2,6 +2,7 @@ import * as Popover from "@radix-ui/react-popover";
 import { isFileUIPart } from "ai";
 import { Check, ChevronDown, CircleAlert, Copy, LoaderCircle } from "lucide-react";
 import { lazy, memo, type ReactNode, Suspense, useEffect, useState } from "react";
+import type { AssistantModel } from "../api/assistantModels";
 import { workspaceModule } from "../exercise-workspace/workspaceModules";
 import AssistantMarkdown from "./AssistantMarkdown";
 import ScoreThumbnail from "./ScoreThumbnail";
@@ -66,7 +67,12 @@ function TokenCount({ inputTokens, outputTokens, cachedInputTokens, reasoningTok
   </Popover.Root>;
 }
 
-function MessageActions({ text, usage, children }: { text: string; usage?: TokenUsage; children: ReactNode }) {
+function MessageActions({ text, usage, modelName, children }: {
+  text: string;
+  usage?: TokenUsage;
+  modelName?: string;
+  children: ReactNode;
+}) {
   const [feedback, setFeedback] = useState("");
   useEffect(() => {
     if (!feedback) return;
@@ -81,18 +87,20 @@ function MessageActions({ text, usage, children }: { text: string; usage?: Token
       setFeedback("复制失败，请手动复制");
     }
   }
-  return <div className="message-actions" data-visible={!!children || !!usage || !!feedback}>
+  return <div className="message-actions" data-visible={!!children || !!usage || !!modelName || !!feedback}>
     {text.trim() && <button type="button" onClick={copy} title="复制消息" aria-label="复制消息">
       {feedback === "已复制" ? <Check size={16} /> : <Copy size={16} />}
     </button>}
     {children}
     {usage && <TokenCount {...usage} />}
+    {modelName && <span className="reply-model" title={modelName}>{modelName}</span>}
     <span role="status">{feedback}</span>
   </div>;
 }
 
-export default memo(function MessageParts({ message, streaming, saved, children }: {
+export default memo(function MessageParts({ message, models, streaming, saved, children }: {
   message: Message;
+  models: AssistantModel[];
   streaming: boolean;
   saved: boolean;
   children: ReactNode;
@@ -131,10 +139,12 @@ export default memo(function MessageParts({ message, streaming, saved, children 
       compact={part.input?.mode === "dictation"} label={adjusting ? "正在调整练习…" : "正在编写练习…"} />;
   });
   const text = streaming && message.role === "assistant" ? "" : messageText(message);
-  const usage = message.role === "assistant" && !streaming ? message.metadata?.usage : undefined;
+  const { usage, model } = message.role === "assistant" && !streaming ? message.metadata ?? {} : {};
+  const modelName = model && (models.find(item => item.id === model)?.name ?? model);
   return <div className="assistant-message" data-role={message.role} role="group"
     aria-label={message.role === "user" ? "你" : "节奏助手"}>
     {content}
-    {(text.trim() || children || usage) && <MessageActions text={text} usage={usage}>{children}</MessageActions>}
+    {(text.trim() || children || usage || modelName) &&
+      <MessageActions text={text} usage={usage} modelName={modelName}>{children}</MessageActions>}
   </div>;
 });

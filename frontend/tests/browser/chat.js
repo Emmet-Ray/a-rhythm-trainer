@@ -36,18 +36,21 @@ async page => {
   await input.fill("下一句草稿");
   releaseFirst();
   await page.waitForURL("**/chat/*", { timeout: 5000 });
-  check(!await page.getByRole("heading", { name: "节奏助手", exact: true }).count(), "对话上方不重复显示助手标题");
+  const panel = page.locator(".conversation-sidebar");
+  await panel.getByRole("heading", { name: "节奏助手" }).waitFor();
+  check(/节奏助手\s*新对话\s*历史会话/.test(await panel.innerText()), "历史会话应位于新对话下方");
+  check(!await page.locator(".assistant").getByRole("heading", { name: "节奏助手", exact: true }).count(), "对话上方不重复显示助手标题");
   const firstUrl = page.url();
   const firstId = firstUrl.split("/").at(-1);
   check(submissions[0].id === "new" && firstId !== "new", "首轮应使用服务端返回的会话 ID");
   check(detailReads === 0, "首轮保存后不应重新下载历史");
-  const sidebar = page.getByRole("navigation", { name: "历史对话" });
+  const sidebar = page.getByRole("navigation", { name: "历史会话" });
   const first = sidebar.getByRole("link", { name: "切分音怎么数？" }).first();
   await first.waitFor();
   check(await input.inputValue() === "下一句草稿" && await input.evaluate(el => el === document.activeElement),
     "首轮保存后应保留草稿与焦点");
-  await page.getByRole("button", { name: "收起历史对话" }).click();
-  await page.getByRole("button", { name: "展开历史对话" }).click();
+  await page.getByRole("button", { name: "收起历史会话" }).click();
+  await page.getByRole("button", { name: "展开历史会话" }).click();
   const replies = log.getByText("第一个问题是切分音怎么数？", { exact: true });
   await replies.first().waitFor({ timeout: 5000 });
   await send.waitFor();
@@ -134,7 +137,7 @@ async page => {
   await page.waitForFunction(el => el.scrollTop > 0, scrollArea, { timeout: 2000 });
   check((await input.boundingBox()).y === composer.y && composer.width < viewport.width, "滚动消息时输入框保持原位和阅读宽度");
   await page.setViewportSize({ width: 390, height: 844 });
-  const history = page.getByRole("button", { name: "历史对话", exact: true });
+  const history = page.getByRole("button", { name: "历史会话", exact: true });
   await history.click();
   await second.click();
   await page.waitForURL(secondUrl);

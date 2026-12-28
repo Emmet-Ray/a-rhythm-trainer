@@ -156,7 +156,7 @@ export default function Assistant({ active, conversationId, onCreated }: Assista
                   const saved = savedIds.has(message.id);
                   const canRegenerate = canReply && latest && !busy && saved && message.role === "assistant" && notice?.kind !== "unconfirmed";
                   return <Fragment key={message.id}>
-                    <MessageParts message={message} streaming={latest && busy}
+                    <MessageParts message={message} models={models} streaming={latest && busy}
                       saved={saved || (latest && turnSaved)}>
                       {canRegenerate && <button type="button" onClick={regenerateLastReply} title="重新生成" aria-label="重新生成">
                         <RefreshCw size={16} />

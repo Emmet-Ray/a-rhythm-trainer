@@ -38,7 +38,7 @@ export default function ConversationSidebar({ conversationId, busy, onReset }: {
         event.preventDefault();
         onReset();
       }}><SquarePen size={18} />新对话</Link>;
-  const history = <nav aria-label="历史对话" className="conversation-list">
+  const history = <nav aria-label="历史会话" className="conversation-list">
     {list.isPending && <p role="status">正在读取对话…</p>}
     {list.isError && <button onClick={() => void list.refetch()}>读取失败，点击重试</button>}
     {list.data?.length === 0 && <p>还没有保存的对话</p>}
@@ -70,24 +70,27 @@ export default function ConversationSidebar({ conversationId, busy, onReset }: {
   return <>
     <aside className="conversation-sidebar" data-collapsed={collapsed}>
       <div>
-        {!collapsed && <h2>历史对话</h2>}
-        <button aria-label={collapsed ? "展开历史对话" : "收起历史对话"} onClick={() => setCollapsed(!collapsed)}>
+        {!collapsed && <h2>节奏助手</h2>}
+        <button aria-label={collapsed ? "展开历史会话" : "收起历史会话"} onClick={() => setCollapsed(!collapsed)}>
           {collapsed ? <PanelLeftOpen size={19} /> : <PanelLeftClose size={19} />}
         </button>
       </div>
       {newChat}
-      {!collapsed && history}
+      {!collapsed && <>
+        <h3>历史会话</h3>
+        {history}
+      </>}
     </aside>
     <div className="conversation-toolbar">
-      <button onClick={() => setOpen(true)} aria-expanded={open}><History size={18} />历史对话</button>
+      <button onClick={() => setOpen(true)} aria-expanded={open}><History size={18} />历史会话</button>
       {newChat}
     </div>
-    <dialog className="site-menu-drawer design-system" ref={drawer} aria-label="历史对话"
+    <dialog className="site-menu-drawer design-system" ref={drawer} aria-label="历史会话"
       onClose={() => setOpen(false)} onClick={event => {
         if (event.target === event.currentTarget && event.clientX > event.currentTarget.getBoundingClientRect().right) setOpen(false);
       }}>
-      <div className="site-menu-heading">历史对话
-        <button className="site-menu-button" aria-label="关闭历史对话" onClick={() => setOpen(false)}><X size={20} /></button>
+      <div className="site-menu-heading">历史会话
+        <button className="site-menu-button" aria-label="关闭历史会话" onClick={() => setOpen(false)}><X size={20} /></button>
       </div>
       {open && history}
     </dialog>

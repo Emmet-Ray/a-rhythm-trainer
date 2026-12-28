@@ -78,7 +78,7 @@ async page => {
     "刷新后重新生成应替换整轮工具和文字");
   check(await card.count() === 1 && await log.getByRole("group", { name: "你", exact: true }).count() === 2, "提问和练习不重复");
   await page.getByRole("link", { name: "新对话" }).click();
-  await page.getByRole("navigation", { name: "历史对话" }).getByRole("link", { name: "切分音", exact: true }).first().click();
+  await page.getByRole("navigation", { name: "历史会话" }).getByRole("link", { name: "切分音", exact: true }).first().click();
   await ready();
   check(await card.count() === 1 && await log.getByRole("group", { name: "你", exact: true }).count() === 2, "缓存与最新历史一致");
   await checkUsage(updated);
