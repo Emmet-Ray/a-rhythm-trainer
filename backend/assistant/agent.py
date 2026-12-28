@@ -1,12 +1,10 @@
-"""节奏助手的模型配置、出题和本会话练习查询。"""
+"""节奏助手的出题和本会话练习查询。"""
 
 from typing import Annotated, Literal
 from uuid import uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from pydantic_ai import Agent, RunContext, Tool, ToolFailed, ToolReturnPart
-from pydantic_ai.models import Model
-from pydantic_ai.settings import ModelSettings
 from sqlalchemy import Engine
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
@@ -72,15 +70,9 @@ def get_practice_history(
         raise ToolFailed("练习记录暂时无法读取。") from None
 
 
-def create_rhythm_agent(
-    model: Model | str = "deepseek:deepseek-flash",
-) -> Agent[Engine, str]:
+def create_rhythm_agent() -> Agent[Engine, str]:
     return Agent(
-        model,
         deps_type=Engine,
-        defer_model_check=True,
-        # DeepSeek 的 Chat Completions 用 thinking.type 关闭思考。
-        model_settings=ModelSettings(extra_body={"thinking": {"type": "disabled"}}),
         tools=[
             # 两次校验失败后仍让模型看到反馈，但只允许一次修正。
             Tool(

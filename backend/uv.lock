@@ -2078,8 +2078,10 @@ source = { virtual = "." }
 dependencies = [
     { name = "alembic" },
     { name = "fastapi" },
+    { name = "openai" },
     { name = "pydantic-ai" },
     { name = "pydantic-ai-harness" },
+    { name = "python-dotenv" },
     { name = "sqlalchemy" },
     { name = "uvicorn", extra = ["standard"] },
 ]
@@ -2094,8 +2096,10 @@ dev = [
 requires-dist = [
     { name = "alembic", specifier = ">=1.16,<2" },
     { name = "fastapi" },
+    { name = "openai", specifier = ">=3,<4" },
     { name = "pydantic-ai", specifier = ">=2.84.0,<3" },
     { name = "pydantic-ai-harness", specifier = ">=1.0.0,<2" },
+    { name = "python-dotenv", specifier = ">=1.2.2,<2" },
     { name = "sqlalchemy", specifier = ">=2.0,<3" },
     { name = "uvicorn", extras = ["standard"] },
 ]

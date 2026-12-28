@@ -19,7 +19,7 @@ npm run dev
 
 ## Docker 开发模式
 
-使用支持 Compose Watch 的新版 Docker Compose，在仓库根目录执行：
+首次运行请按[快速开始](../README.md#快速开始)准备 `.env`。使用支持 Compose Watch 的 Docker Compose，在仓库根目录执行：
 
 ```sh
 docker compose -f compose.dev.yaml up --build --watch
@@ -84,6 +84,7 @@ npm run preview
 | 修改范围 | 回归入口 |
 | --- | --- |
 | 节奏助手、新建与切换对话、缓存、流式回复、刷新恢复与追问 | `chat.js`（使用下方的模拟模型） |
+| 模型搜索与切换、偏好与历史恢复、服务管理弹窗、列表刷新与密钥设置 | `chat-models.js`（使用下方的模拟模型） |
 | 助手消息排版、复制、长回复滚动与历史恢复 | `chat-markdown.js`（使用下方的模拟模型） |
 | 谱图多选、追加粘贴、放大与切换、逐张移除、重试和历史顺序、图文追问及打开击拍练习 | `chat-images.js`（使用下方的模拟模型） |
 | 每轮 token 用量、重新生成、一键换题、停止与失败恢复、缓存和续聊 | `chat-regenerate.js`（使用下方的模拟模型） |
@@ -122,7 +123,7 @@ GS 音色加载失败重试、加载取消和离页资源销毁集中由 `genera
 
 ```sh
 rhythm_test_dir=$(mktemp -d)
-DATABASE_URL="sqlite:///$rhythm_test_dir/test.db" \
+RHYTHM_ENV_FILE="$rhythm_test_dir/.env" CODEX_HOME="$rhythm_test_dir" DEEPSEEK_API_KEY= DATABASE_URL="sqlite:///$rhythm_test_dir/test.db" \
 ALLOWED_ORIGINS=http://127.0.0.1:5187 \
 uv run --locked --no-env-file uvicorn main:app --host 127.0.0.1 --port 8017
 ```
@@ -134,7 +135,7 @@ uv run --locked --no-env-file uvicorn main:app --host 127.0.0.1 --port 8017
 
 ## 部署
 
-Docker 启动见 [项目 README](../README.md#快速启动docker)。手动部署以 [nginx.conf](nginx.conf) 为路由参考：
+Docker 启动见 [项目 README](../README.md#快速开始)。手动部署以 [nginx.conf](nginx.conf) 为路由参考：
 
 - 发布 `dist/`，普通页面路径回退到 `index.html`，保证直接打开和刷新子页面可用。
 - `/api/` 转发后端。仅对 `/api/assistant/chat` 设置 `proxy_buffering off`，让聊天回复分段到达浏览器。

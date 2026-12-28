@@ -32,16 +32,21 @@ https://github.com/user-attachments/assets/bd288207-790d-483d-8f31-b5c5e8899ce2
 
 ## 快速开始
 
-### Docker 启动
-
 ```sh
 git clone https://github.com/Emmet-Ray/a-rhythm-trainer.git
 cd a-rhythm-trainer
 cp .env.example .env
+```
+
+参考 `.env` 中的注释，按需填写配置，然后选择一种启动方式。
+
+### Docker 启动
+
+```sh
 docker compose up -d --build
 ```
 
-打开 <http://localhost:8080> 即可使用。可选的节奏助手需要在启动前按[后端说明](backend/README.md#本地运行)配置 DeepSeek 密钥。
+打开 <http://localhost:8080> 即可使用。
 
 ### 热加载模式
 

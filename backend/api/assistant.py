@@ -1,7 +1,7 @@
 """节奏助手的流式对话与会话管理接口。"""
 
 import logging
-import os
+import re
 import sqlite3
 from collections.abc import Iterable
 from datetime import UTC, datetime
@@ -10,15 +10,17 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError
-from pydantic_ai import Agent, AgentRunResult, Conversation, RunUsage, UserError, UserPromptPart
+from pydantic_ai import AgentRunResult, Conversation, RunUsage, UserError, UserPromptPart
 from pydantic_ai.conversation_store import ConversationStore
 from pydantic_ai.messages import ModelMessage, ModelResponse
 from pydantic_ai.ui.vercel_ai import VercelAIAdapter
-from pydantic_ai.ui.vercel_ai.response_types import MessageMetadataChunk
+from pydantic_ai.ui.vercel_ai.response_types import ErrorChunk, MessageMetadataChunk
 
-from api.dependencies import DatabaseEngine, get_conversation_store
+from api.dependencies import DatabaseEngine, get_assistant_models, get_conversation_store
 from api.http_policy import OriginCheckedRoute
-from assistant import create_rhythm_agent
+from assistant.agent import create_rhythm_agent
+from assistant.models import AssistantModels
+from settings import DeepSeekSettings
 
 router = APIRouter(prefix="/api/assistant", route_class=OriginCheckedRoute)
 _rhythm_agent = create_rhythm_agent()
@@ -83,32 +85,43 @@ async def _initialize_conversation(
         logging.exception("设置会话标题和创建时间失败")
 
 
-def get_rhythm_agent() -> Agent:
-    if not os.getenv("DEEPSEEK_API_KEY", "").strip():
-        raise HTTPException(503, detail={
-            "code": "model_not_configured",
-            "message": "请在后端配置 DEEPSEEK_API_KEY 后重启服务。",
-        })
-    return _rhythm_agent
+@router.get("/models")
+async def list_models(refresh: bool = False, models: AssistantModels = Depends(get_assistant_models)):
+    return await models.list_models(refresh=refresh)
+
+
+@router.put("/models/deepseek")
+async def configure_deepseek(body: DeepSeekSettings, models: AssistantModels = Depends(get_assistant_models)):
+    try:
+        return await models.set_deepseek_key(body.api_key)
+    except (OSError, UnicodeError):
+        raise HTTPException(503, "无法更新密钥，请检查 .env 文件的编码和读写权限。") from None
 
 
 @router.post("/chat")
 async def chat(
     request: Request,
     engine: DatabaseEngine,
-    rhythm_agent: Agent = Depends(get_rhythm_agent),
+    models: AssistantModels = Depends(get_assistant_models),
     conversation_store: ConversationStore = Depends(get_conversation_store),
 ):
     try:
         adapter = await VercelAIAdapter.from_request(
             request,
-            agent=rhythm_agent,
+            agent=_rhythm_agent,
             conversation_store=conversation_store,
             allowed_file_url_schemes=frozenset(),
             sdk_version=7,
         )
     except ValidationError as error:
         raise HTTPException(422, "请求参数格式错误。") from error
+
+    model_id = (adapter.run_input.model_extra or {}).get("model")
+    if not isinstance(model_id, str) or not re.fullmatch(r"[^:\s]+:\S+", model_id):
+        raise HTTPException(422, "请选择支持的模型。")
+    model = models.get_model(model_id)
+    if model is None:
+        raise HTTPException(503, detail={"code": "model_not_configured"})
 
     conversation_id = adapter.conversation_id
     if not conversation_id:
@@ -126,11 +139,17 @@ async def chat(
     async def on_complete(result: AgentRunResult[str]):
         if created_at is not None:
             await _initialize_conversation(result, conversation_store=conversation_store, created_at=created_at)
-        if metadata := _token_metadata(result.new_messages()):
-            yield MessageMetadataChunk(message_metadata=metadata)
+        yield MessageMetadataChunk(message_metadata={"model": model_id, **_token_metadata(result.new_messages())})
 
-    stream = adapter.run_stream(deps=engine, conversation_id=conversation_id, on_complete=on_complete)
-    return adapter.streaming_response(stream)
+    async def stream():
+        async with model:
+            async for event in adapter.run_stream(
+                model=model, deps=engine, conversation_id=conversation_id, on_complete=on_complete,
+            ):
+                # Adapter 默认把上游异常原文发往浏览器，其中可能包含凭证片段。
+                yield ErrorChunk(error_text="模型回复失败。") if isinstance(event, ErrorChunk) else event
+
+    return adapter.streaming_response(stream())
 
 
 @router.get("/conversations")
@@ -159,8 +178,8 @@ async def get_conversation(
     for _, turn in groupby(messages, key=lambda message: message.run_id):
         turn_messages = list(turn)
         last = turn_messages[-1]
-        if isinstance(last, ModelResponse) and (metadata := _token_metadata(turn_messages)):
-            last.metadata = {**(last.metadata or {}), **metadata}
+        if isinstance(last, ModelResponse):
+            last.metadata = {**(last.metadata or {}), "model": last.model_id, **_token_metadata(turn_messages)}
     return {
         "headId": entries[-1].id,
         "messages": VercelAIAdapter.dump_messages(messages, sdk_version=7),

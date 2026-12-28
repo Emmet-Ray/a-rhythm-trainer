@@ -1,4 +1,6 @@
-import { useNavigationType } from "react-router";
+import { useQuery } from "@tanstack/react-query";
+import { assistantModels } from "../api/assistantModels";
+import { Link, useNavigationType } from "react-router";
 import { isFileUIPart } from "ai";
 import { messageText, useConversationChat } from "./conversations";
 import { scoreImageTypes, useScoreImages } from "./scoreImage";
@@ -8,9 +10,17 @@ import { Fragment, Suspense, useContext, useEffect, useLayoutEffect, useMemo, us
 import { conversationPath, VisitsContext } from "../navigation/usePageNavigation";
 import { preloadable } from "../navigation/preloadable";
 import ConversationSidebar from "./ConversationSidebar";
+import ModelSelector from "./ModelSelector";
 import { LoadingPlaceholder } from "../ui/LoadingPlaceholder";
 import BrandMark from "../brand/BrandMark";
 import "./Assistant.css";
+
+const preferenceKey = "rhythm-trainer.assistant-model";
+
+function preferredModel() {
+  try { return localStorage.getItem(preferenceKey); }
+  catch { return null; }
+}
 
 const messageModule = preloadable(() => import("./MessageParts"));
 const MessageParts = messageModule.Component;
@@ -27,6 +37,12 @@ export default function Assistant({ active, conversationId, onCreated }: Assista
   const { messages, status, stop } = chat;
   const lastQuestion = messages.findLast(message => message.role === "user");
   const savedIds = useMemo(() => new Set(history.data?.messages.map(message => message.id)), [history.data]);
+  const hasSavedImages = useMemo(() => history.data?.messages.some(
+    message => message.role === "user" && message.parts.some(isFileUIPart),
+  ) ?? false, [history.data]);
+  const available = useQuery({ ...assistantModels, enabled: active });
+  const [preference, setPreference] = useState(preferredModel);
+  const [selection, setSelection] = useState<string>();
   const [draft, setDraft] = useState("");
   const scores = useScoreImages();
   const fileInput = useRef<HTMLInputElement>(null);
@@ -45,6 +61,7 @@ export default function Assistant({ active, conversationId, onCreated }: Assista
       scores.clear();
       setFollowing(true);
     }
+    setSelection(undefined);
     setDraftId(conversationId);
   }
 
@@ -70,11 +87,21 @@ export default function Assistant({ active, conversationId, onCreated }: Assista
 
   if (!active) return null;
 
-  const canSend = scores.attachments.length === scores.files.length && (scores.files.length > 0 || !!draft.trim());
+  const models = available.data?.models ?? [];
+  const catalogError = available.data && Object.values(available.data.providers).includes("error");
+  // 仅新对话可默认使用首个模型，历史消息不能在未选择时发给其他服务商。
+  const defaultModelId = conversationId ? history.data?.messages.at(-1)?.metadata?.model : preference ?? models[0]?.id;
+  const modelId = selection ?? defaultModelId;
+  const model = models.find(item => item.id === modelId);
+  const canReply = !!model && (model.supportsImages || !hasSavedImages);
+  const canRetry = canReply && (model.supportsImages || !lastQuestion?.parts.some(isFileUIPart));
+  const incompatible = model && !model.supportsImages && (hasSavedImages || scores.files.length > 0);
+  const canSend = !!model && !incompatible && scores.attachments.length === scores.files.length
+    && (scores.files.length > 0 || !!draft.trim());
   function send() {
-    if (!canSend || busy) return;
+    if (!model || !canSend || busy) return;
     setFollowing(true);
-    void sendQuestion(draft.trim(), scores.files);
+    void sendQuestion(model.id, draft.trim(), scores.files);
     setDraft("");
     scores.clear();
     input.current?.focus();
@@ -82,16 +109,16 @@ export default function Assistant({ active, conversationId, onCreated }: Assista
 
   function retryLastQuestion() {
     // 失败的轮次不在服务端历史中，不能用 regenerate。
-    if (!lastQuestion || busy) return;
+    if (!model || !lastQuestion || busy) return;
     setFollowing(true);
-    void sendQuestion(messageText(lastQuestion), lastQuestion.parts.filter(isFileUIPart), lastQuestion.id);
+    void sendQuestion(model.id, messageText(lastQuestion), lastQuestion.parts.filter(isFileUIPart), lastQuestion.id);
     input.current?.focus();
   }
 
   function regenerateLastReply() {
-    if (!lastQuestion) return;
+    if (!model || !lastQuestion) return;
     setFollowing(true);
-    void regenerateReply(lastQuestion.id);
+    void regenerateReply(model.id, lastQuestion.id);
   }
 
   function resetNewChat() {
@@ -127,7 +154,7 @@ export default function Assistant({ active, conversationId, onCreated }: Assista
                   const latest = message === messages.at(-1);
                   const notice = message.notice;
                   const saved = savedIds.has(message.id);
-                  const canRegenerate = latest && !busy && saved && message.role === "assistant" && notice?.kind !== "unconfirmed";
+                  const canRegenerate = canReply && latest && !busy && saved && message.role === "assistant" && notice?.kind !== "unconfirmed";
                   return <Fragment key={message.id}>
                     <MessageParts message={message} streaming={latest && busy}
                       saved={saved || (latest && turnSaved)}>
@@ -138,7 +165,7 @@ export default function Assistant({ active, conversationId, onCreated }: Assista
                     {notice && <div className="turn-notice">
                       <span role={!latest || notice.kind === "stopped" ? "status" : "alert"}>{notice.text}</span>
                       {latest && !busy && !saved && notice.kind === "retry" &&
-                        <button type="button" onClick={retryLastQuestion}>重试</button>}
+                        <button type="button" disabled={!canRetry} onClick={retryLastQuestion}>重试</button>}
                     </div>}
                   </Fragment>;
                 })}
@@ -148,6 +175,11 @@ export default function Assistant({ active, conversationId, onCreated }: Assista
           </div>
         )}
         <form className="assistant-composer" onSubmit={event => { event.preventDefault(); send(); }}>
+          {available.isPending ? <div className="model-note" role="status">正在读取模型列表…</div>
+            : available.isError || (catalogError && !model) ? <div className="model-note" role="alert">无法更新模型列表，<Link to="/settings?category=assistant">前往设置刷新</Link></div>
+            : available.data && !model ? <div className="model-note" role="status">
+              {models.length ? "上次使用的模型不可用，请重新选择。" : "还没有可用模型。"} <Link to="/settings?category=assistant">前往设置</Link>
+            </div> : incompatible && <div className="model-note" role="status">此对话包含谱图，请切换到支持图片的模型。</div>}
           {scores.attachments.length > 0 && <div className="score-attachments">
             {scores.attachments.map((item, index) => <div className="score-attachment" key={index}>
               {item.type === "ready" ? <ScoreThumbnail file={item.file} images={scores.files} alt={`待发送的谱图 ${index + 1}`} /> :
@@ -165,7 +197,7 @@ export default function Assistant({ active, conversationId, onCreated }: Assista
             event.currentTarget.value = "";
             input.current?.focus();
           }} />
-          <button type="button" className="attach-score" aria-label="上传谱图" title="可多选或粘贴谱图，按顺序生成击拍练习"
+          <button type="button" disabled={!model?.supportsImages} className="attach-score" aria-label="上传谱图" title="可多选或粘贴谱图，按顺序生成击拍练习"
             onClick={() => fileInput.current?.click()}><ImagePlus size={21} /></button>
           <textarea ref={input} aria-label="消息" rows={1}
             placeholder={scores.files.length ? "直接发送生成击拍练习…" : empty ? "问个节奏问题，或让我出一道练习题…" : "继续提问…"}
@@ -182,6 +214,12 @@ export default function Assistant({ active, conversationId, onCreated }: Assista
                 send();
               }
             }} />
+          {models.length > 0 && <ModelSelector models={models} selected={model} disabled={busy}
+            requiresImages={hasSavedImages} onSelect={id => {
+              setSelection(id);
+              setPreference(id);
+              try { localStorage.setItem(preferenceKey, id); } catch { /* 仅在当前页面记住选择。 */ }
+            }} />}
           {!empty && !following && <button type="button" className="jump-latest" aria-label="回到最新消息"
             title="回到最新消息" onClick={() => setFollowing(true)}><ArrowDown size={19} /></button>}
           {busy

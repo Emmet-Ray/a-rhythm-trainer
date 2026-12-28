@@ -5,8 +5,10 @@ from typing import Annotated
 
 from fastapi import Depends, Request
 from pydantic_ai.conversation_store import ConversationStore
-from settings import HttpSettings
 from sqlalchemy import Engine
+
+from assistant.models import AssistantModels
+from settings import HttpSettings
 
 
 @dataclass(frozen=True)
@@ -14,6 +16,11 @@ class AppResources:
     engine: Engine
     settings: HttpSettings
     conversation_store: ConversationStore
+    assistant_models: AssistantModels
+
+
+def get_assistant_models(request: Request) -> AssistantModels:
+    return request.app.state.resources.assistant_models
 
 
 def get_conversation_store(request: Request) -> ConversationStore:

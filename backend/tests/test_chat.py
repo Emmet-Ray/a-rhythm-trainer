@@ -8,10 +8,14 @@ from pydantic_ai.models.function import DeltaToolCall, FunctionModel
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
-from api.assistant import _token_metadata, get_rhythm_agent
-from assistant import create_rhythm_agent, create_rhythm_exercise
+from api.assistant import _token_metadata
+from assistant.agent import create_rhythm_exercise
+from api.dependencies import get_assistant_models
 from main import create_app
 
+FLASH = "deepseek:deepseek-flash"
+PRO = "deepseek:deepseek-v4-pro"
+CODEX = "openai-codex:gpt-5.4"
 CHAT_URL = "/api/assistant/chat"
 CONVERSATIONS_URL = "/api/assistant/conversations"
 
@@ -82,10 +86,36 @@ async def respond(messages, info):
         yield first if isinstance(first, str) else "谱图击拍练习"
 
 
+class MockModel(FunctionModel):
+    @property
+    def model_id(self):
+        return self.model_name
+
+
+class MockAssistantModels:
+    def __init__(self, stream=respond):
+        self.stream = stream
+        self.key_source = "environment"
+
+    async def list_models(self, *, refresh: bool = False):
+        return {
+            "models": [{"id": key, "name": key, "supportsImages": key != PRO} for key in (FLASH, PRO, CODEX)],
+            "providers": {"deepseek": "ready", "openai-codex": "ready"},
+            "deepSeekKeySource": self.key_source,
+        }
+
+    async def set_deepseek_key(self, key):
+        self.key_source = "file" if key else "environment"
+        return await self.list_models()
+
+    def get_model(self, model_id):
+        return MockModel(stream_function=self.stream, model_name=model_id)
+
+
 def create_chat_app():
     app = create_app()
-    agent = create_rhythm_agent(FunctionModel(stream_function=respond))
-    app.dependency_overrides[get_rhythm_agent] = lambda: agent
+    models = MockAssistantModels()
+    app.dependency_overrides[get_assistant_models] = lambda: models
     return app
 
 
@@ -96,7 +126,7 @@ def client():
 
 
 def submit(text, message_id="1", conversation_id="new"):
-    return {"trigger": "submit-message", "id": conversation_id, "messages": [
+    return {"model": FLASH, "trigger": "submit-message", "id": conversation_id, "messages": [
         {"id": message_id, "role": "user", "parts": [{"type": "text", "text": text}]}
     ]}
 
@@ -373,11 +403,11 @@ def test_model_explains_invalid_score_after_one_correction(client, bad_note):
         }
         yield {0: DeltaToolCall(name="create_rhythm_exercise", json_args=json.dumps(args), tool_call_id=f"bad_{len(can_generate)}")}
 
-    agent = create_rhythm_agent(FunctionModel(stream_function=invalid_score))
+    models = MockAssistantModels(invalid_score)
     request = submit("把这个做成击拍练习")
     url = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw=="
     request["messages"][0]["parts"].insert(0, {"type": "file", "mediaType": "image/gif", "url": url})
-    client.app.dependency_overrides[get_rhythm_agent] = lambda: agent
+    client.app.dependency_overrides[get_assistant_models] = lambda: models
     response = client.post(CHAT_URL, json=request)
     assert can_generate == [True, True, False]
     assert not list(stream_events(response, "error"))
@@ -524,7 +554,7 @@ def test_practice_read_failure_is_distinct_from_no_history(client, monkeypatch):
         raise SQLAlchemyError("private database error")
 
     conversation, _ = generate_card(client, "出一道击拍题")
-    monkeypatch.setattr("assistant.latest_practice_history", unavailable)
+    monkeypatch.setattr("assistant.agent.latest_practice_history", unavailable)
     response = client.post(CHAT_URL, json=submit("我刚才练得怎么样？", "2", conversation))
     assert saved_id(response) == conversation
     assert "练习记录读取失败" in response.text

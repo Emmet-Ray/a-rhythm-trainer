@@ -13,19 +13,34 @@ uv run --locked uvicorn main:app --reload --host 127.0.0.1 --port 8000
 ```
 
 Python 版本与依赖以 [pyproject.toml](pyproject.toml)、`uv.lock` 为准。
-启动自动创建或升级数据库。需要环境文件时显式使用 `uv run --locked --env-file .env ...`。
+启动自动创建或升级数据库。后端单独从仓库根目录的 `.env` 读取 DeepSeek 密钥，其他配置使用进程环境变量。
 
 | 环境变量 | 默认值与用途 |
 | --- | --- |
-| `DEEPSEEK_API_KEY` | 可选，节奏助手使用 DeepSeek Flash。留空时发送消息返回 503，响应中的 `detail.code` 为 `model_not_configured`，仍可读取已保存的对话。 |
+| `DEEPSEEK_API_KEY` | 可选，使用 DeepSeek API，也可以从设置页填写。 |
+| `RHYTHM_ENV_FILE` | 可选，指定后端读取和更新 DeepSeek 密钥的文件。Docker 指向挂载的项目 `.env`，测试使用临时路径。 |
+| `CODEX_HOME` | 可选，Codex CLI 登录文件所在目录，默认 `~/.codex`。 |
 | `DATABASE_URL` | `sqlite:///./data/rhythm_trainer.db`；相对启动目录的 SQLite 文件 |
 | `ALLOWED_ORIGINS` | 浏览器来源白名单，完整地址以逗号分隔；默认 localhost/127.0.0.1 的 5173、8000、8080 端口 |
 
 非空 `ALLOWED_ORIGINS` 优先于兼容配置 `AI_ALLOWED_ORIGINS`，详见 [settings.py](settings.py)。
 
-Docker 部署和开发都在仓库根目录的 `.env` 中填写密钥，修改后重新运行对应的 Compose 启动命令以更新后端容器。密钥仅传给后端。
-
 Docker 热加载联调见[Docker 开发模式](../frontend/README.md#docker-开发模式)，开发配置使用独立数据卷。
+
+## 助手模型
+
+首次打开助手或助手设置时，后端按供应商获取模型列表。成功结果缓存在后端进程内，刷新页面或新开标签页可复用，重启后端后首次访问会重新获取。「刷新模型列表」会重新请求所有已配置的供应商，保存或清除 DeepSeek 密钥只会清除 DeepSeek 的缓存。获取失败的供应商会在设置页显示错误，下次读取列表时重试。
+
+列表包含模型 ID、显示名称和图片能力。Codex 只展示目录中标为 `list` 的模型。未配置模型时仍可查看历史和使用练习功能。若历史对话缺少模型 ID，或上次使用的模型不在列表里，继续对话前需手动选择模型。
+
+模型列表由浏览器通过 TanStack Query 共享。后端复用已配置的 Provider，发送、重试或重新生成时，直接使用所选模型调用供应商，不请求模型列表。如果供应商拒绝了旧模型，可在「设置 → 模型服务」中点击「管理」刷新列表，切换模型后手动重试。
+
+- **DeepSeek** 在「设置 → 模型服务」保存或替换密钥会更新项目根目录 `.env` 的 `DEEPSEEK_API_KEY`，下一次发送即生效。清除只将该项置空。文件中没有密钥时，后端使用进程环境变量中的值。浏览器只收到来源和状态。手动修改文件后需重启后端。
+- **ChatGPT 订阅** 使用 Pydantic AI 的 `OpenAICodexProvider`。先用 `codex login` 登录，确认 CLI 将登录信息保存在 `$CODEX_HOME/auth.json`。仅存于系统钥匙串的登录信息无法读取。Provider 只读文件，刷新后的凭证仅在内存中有效。若授权失效，请重新登录并重启后端，Docker 需重建容器以挂载更新后的文件。
+
+Docker 开发和生产配置都将仓库根目录的 `.env` 单文件读写挂载到后端。同一工作区的容器共享该文件，Compose 不再把宿主机的 `DEEPSEEK_API_KEY` 复制进容器。首次运行请按[快速开始](../README.md#快速开始)创建文件。密钥为明文，限制文件访问权限，并确保后端用户（容器内 UID 10001）可读写。Docker 单文件挂载采用原地写回，避免同时从其他进程编辑。若编辑器替换了文件，请重建后端容器以重新挂载。
+
+Docker 默认不共享 Codex 凭证。要启用 ChatGPT 订阅，在仓库根目录的 `.env` 中设置 `CODEX_AUTH_FILE`，例如 `CODEX_AUTH_FILE=${HOME}/.codex/auth.json`。开发和生产都使用[常规启动命令](../README.md#快速开始)，只向后端只读挂载该文件。留空时挂载 `/dev/null`，无需安装 Codex CLI。指定的文件不存在时，Docker 会拒绝启动后端，请检查路径或清空该项。
 
 ## 数据与备份
 
@@ -46,15 +61,15 @@ Docker 将数据库保存在 `backend-data` 卷的 `/var/lib/rhythm-trainer`；�
 
 | 接口族 | 源码入口 |
 | --- | --- |
-| 节奏助手 | [模型、出题与练习查询工具](assistant.py)、[流式对话与会话管理](api/assistant.py) |
+| 节奏助手 | [模型配置](assistant/models.py)、[出题与练习查询工具](assistant/agent.py)、[流式对话与会话管理](api/assistant.py) |
 | 自定义题库 | [api/custom_exercises.py](api/custom_exercises.py) |
 | 练习记录与本地数据管理 | [api/local_data.py](api/local_data.py) |
 
-`POST /api/assistant/chat` 使用 Vercel AI SDK 7 的消息和流式响应格式。浏览器只提交当前提问。首轮请求使用 `id: "new"`，后端由 Pydantic AI 分配正式 ID，并通过 `data-conversation-saved` 事件返回。追问使用正式 ID，指定不存在的会话会返回 404。Pydantic AI 适配器从会话库加载历史并将上下文发给 DeepSeek。回复成功后整轮保存，失败或中途停止的轮次不写入历史。请求格式错误返回 422，流式错误可能包含上游异常原文。请勿提交敏感信息。
+`POST /api/assistant/chat` 使用 Vercel AI SDK 7 的消息和流式响应格式。浏览器只提交当前提问和所选模型等请求参数。`model` 使用 `provider:model_name` 格式。后端检查格式和提供商配置，未配置的提供商返回 503（`model_not_configured`）。模型是否可用由供应商在推理时判定。首轮请求使用 `id: "new"`，后端由 Pydantic AI 分配正式 ID，并通过 `data-conversation-saved` 事件返回。追问使用正式 ID，指定不存在的会话会返回 404。Pydantic AI 适配器从会话库加载历史并将上下文发给所选模型。切换供应商也会把当前会话历史发给新供应商，包括谱图和工具结果。回复成功后整轮保存，失败或中途停止的轮次不写入历史。请求格式错误返回 422，模型异常通过流式错误事件返回通用提示。请勿提交敏感信息。
 
 成功回复通过 `message-metadata` 返回 `usage.inputTokens` 和 `usage.outputTokens`。用量按本轮所有模型请求汇总，包括每次请求携带的上下文、工具调用和纠错。输入已含缓存命中量 `cachedInputTokens`，输出已含推理用量 `reasoningTokens`。任一请求缺少缓存统计时省略缓存明细。历史只在该轮最后一条助手消息上提供同样的用量。模型未报告用量时省略 `usage`。
 
-浏览器支持一次选择多张 PNG、JPEG、WebP 或 GIF 谱图，限制单张原图 6 MiB、每轮合计 24 MiB、最长边 8192 像素。每张图通过 SDK 的 `file` 消息部分以内联 data URL 发送。生产环境 Nginx 限制整个聊天请求体为 34 MiB。后端由适配器解析消息并忽略外部文件链接，不重复执行浏览器的选图检查。模型默认按图片顺序合成一道击拍练习。原图会发给 DeepSeek，成功后保存在本地会话库，后续对话也会携带图片历史。上传前请裁掉无关内容，练习前请核对谱面。
+浏览器支持一次选择多张 PNG、JPEG、WebP 或 GIF 谱图，限制单张原图 6 MiB、每轮合计 24 MiB、最长边 8192 像素。每张图通过 SDK 的 `file` 消息部分以内联 data URL 发送。生产环境 Nginx 限制整个聊天请求体为 34 MiB。后端由适配器解析消息并忽略外部文件链接，不重复执行浏览器的选图检查。模型默认按图片顺序合成一道击拍练习。浏览器只允许选择目录中明确支持图片的模型发送或重试谱图、继续含图对话。直接调用聊天接口的客户端也需自行检查所选模型的图片能力，后端不会根据模型列表拦截或移除图片。原图会发给所选模型，成功后保存在本地会话库，后续对话也会携带图片历史。上传前请裁掉无关内容，练习前请核对谱面。
 
 助手用 `create_rhythm_exercise` 工具生成击拍或听写练习。Pydantic AI 根据嵌套的谱面模型生成工具参数 Schema，结构或音乐规则校验失败时会将错误反馈给模型修正一次。再次失败时，本轮撤下出题工具，由模型根据最后一次校验结果简述问题并建议下一步。这次解释也计入本轮用量。回复完成后，用户可以沿用原图继续追问，下一轮恢复出题工具。工具成功后返回练习 ID、模式、题名和校验后的完整谱面。模型通过 `fromScoreImage` 逐题标记是否转写自本轮或历史谱图，省略时默认为否。卡片只使用成功结果。Vercel AI Adapter 随对话保存和恢复工具输入与结果，听写答案也在会话数据中。
 

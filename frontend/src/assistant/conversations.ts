@@ -33,7 +33,7 @@ export type TokenUsage = {
   cachedInputTokens?: number;
   reasoningTokens?: number;
 };
-export type Message = UIMessage<{ usage?: TokenUsage }, {
+export type Message = UIMessage<{ usage?: TokenUsage; model?: string }, {
   "conversation-saved": SavedTurn;
 }, { create_rhythm_exercise: ExerciseTool; get_practice_history: PracticeHistoryTool }> & { notice?: TurnNotice };
 type Conversation = { id: string; headId: string; messages: Message[] };
@@ -46,14 +46,14 @@ const unconfirmed: TurnNotice = { kind: "unconfirmed", text: "无法确认本轮
 
 function failureNotice(error: Error): TurnNotice {
   if (APICallError.isInstance(error)) {
+    let code: unknown;
+    try { code = JSON.parse(error.responseBody ?? "")?.detail?.code; }
+    catch { /* 代理也可能返回 HTML。 */ }
+    if (code === "model_not_configured") {
+      return { kind: "retry", text: "所选模型未配置，请检查设置或切换模型。" };
+    }
     switch (error.statusCode) {
-      case 503:
-        try {
-          if (JSON.parse(error.responseBody ?? "")?.detail?.code === "model_not_configured") {
-            return { kind: "retry", text: "请在后端配置 DEEPSEEK_API_KEY 后重启服务。" };
-          }
-        } catch { /* 代理也可能返回 HTML。 */ }
-        return { kind: "retry", text: "助手服务暂时不可用，请稍后重试。" };
+      case 503: return { kind: "retry", text: "助手服务暂时不可用，请稍后重试。" };
       case 403: return { kind: "rejected", text: "请求被拒绝，请检查后端允许的访问来源。" };
       case 404: return { kind: "rejected", text: "对话已不存在，请新建对话。" };
       case 413: return { kind: "rejected", text: "消息过大，请缩短文字或裁剪图片后再发送。" };
@@ -172,14 +172,14 @@ export function useConversationChat(active: boolean, conversationId: string | un
       }
     },
   });
-  function sendQuestion(text: string, files: FileUIPart[], messageId?: string) {
+  function sendQuestion(model: string, text: string, files: FileUIPart[], messageId?: string) {
     setTurnSaved(false);
-    return chat.sendMessage({ files, text: text || undefined, messageId }, { body: { pydanticAiEntryId: history.data?.headId } });
+    return chat.sendMessage({ files, text: text || undefined, messageId }, { body: { model, pydanticAiEntryId: history.data?.headId } });
   }
-  function regenerateReply(questionId: string) {
+  function regenerateReply(model: string, questionId: string) {
     beforeRegeneration.current = chat.messages;
     setTurnSaved(false);
-    return chat.regenerate({ messageId: questionId, body: { pydanticAiEntryId: history.data?.headId } });
+    return chat.regenerate({ messageId: questionId, body: { model, pydanticAiEntryId: history.data?.headId } });
   }
   return { chat, history, sendQuestion, regenerateReply, turnSaved };
 }

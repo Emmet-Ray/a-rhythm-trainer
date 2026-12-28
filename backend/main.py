@@ -14,6 +14,7 @@ from api.custom_exercises import router as custom_exercise_router
 from api.dependencies import AppResources
 from api.http_policy import ApiCacheControlMiddleware
 from api.local_data import router as local_data_router
+from assistant.models import AssistantModels
 from db.database import create_database_engine
 from settings import HttpSettings
 
@@ -39,6 +40,7 @@ def create_app(*, resources: AppResources | None = None) -> FastAPI:
                 conversation_db_path = Path(engine.url.database).with_suffix(".conversations.db")
                 active_resources = AppResources(
                     engine=engine,
+                    assistant_models=AssistantModels(),
                     settings=HttpSettings.from_env(),
                     conversation_store=SqliteConversationStore(database=conversation_db_path),
                 )

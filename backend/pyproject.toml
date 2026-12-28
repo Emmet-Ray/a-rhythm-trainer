@@ -6,8 +6,10 @@ requires-python = ">=3.12"
 dependencies = [
     "alembic>=1.16,<2",
     "fastapi",
+    "openai>=3,<4",
     "pydantic-ai>=2.84.0,<3",
     "pydantic-ai-harness>=1.0.0,<2",
+    "python-dotenv>=1.2.2,<2",
     "sqlalchemy>=2.0,<3",
     "uvicorn[standard]",
 ]

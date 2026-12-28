@@ -8,6 +8,13 @@ async page => {
   await page.goto(new URL("/", page.url()).href);
   const button = name => page.getByRole("button", { name, exact: true });
   const input = page.getByRole("textbox", { name: "消息" });
+  const model = page.getByRole("button", { name: /^对话模型/ });
+  const textOnly = page.getByRole("option", { name: /deepseek-v4-pro/ });
+  const vision = page.getByRole("option", { name: /deepseek-flash/ });
+  async function choose(option) {
+    await model.click();
+    await option.click();
+  }
   const preview = page.getByRole("img", { name: "待发送的谱图" });
   const sent = page.getByRole("img", { name: "上传的谱图" });
   const cards = page.getByRole("article");
@@ -60,14 +67,24 @@ async page => {
   const expected = [secondUrl, firstUrl].join();
   check((await urls(preview)).join() === expected, "多选和粘贴后可单独移除并保留顺序");
   const sentUrls = () => requests.at(-1).messages[0].parts.map(part => part.url).join();
+  await choose(textOnly);
+  check(await button("发送").isDisabled(), "选择仅文字模型后不能发送已附加的谱图");
+  await choose(vision);
   await page.route("**/api/assistant/chat", route => route.fulfill({ status: 503 }), { times: 1 });
   await button("发送").click();
+  await button("重试").waitFor({ timeout: 3000 });
+  await choose(textOnly);
+  check(await button("重试").isDisabled(), "不能用仅文字模型重试含图消息");
+  await choose(vision);
   await button("重试").click({ timeout: 3000 });
   await ready();
   check(sentUrls() === expected, "重试保留所有原图和顺序");
   await hint.waitFor({ timeout: 3000 });
   await page.reload();
   await ready();
+  await model.click();
+  check(await textOnly.isDisabled(), "历史中有谱图时禁止切换到仅文字模型");
+  await page.keyboard.press("Escape");
   check((await urls(sent)).join() === expected && await button("开始击拍").isEnabled(), "历史恢复图片和击拍卡片");
   check(await hint.isVisible(), "历史卡片保留核对提示");
   await sent.first().click();

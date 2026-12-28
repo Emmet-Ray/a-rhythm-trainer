@@ -25,3 +25,6 @@ def migrated_db(tmp_path, monkeypatch, migration_config):
 @pytest.fixture(autouse=True)
 def isolated_instance_database(tmp_path, monkeypatch):
     monkeypatch.setenv("DATABASE_URL", f"sqlite:///{tmp_path / 'instance.db'}")
+    monkeypatch.setenv("RHYTHM_ENV_FILE", str(tmp_path / ".env"))
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path))
+    monkeypatch.delenv("DEEPSEEK_API_KEY", raising=False)

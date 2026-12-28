@@ -1,8 +1,10 @@
+import ModelServiceSettings from "../settings/ModelServiceSettings";
 import SoundSettings from "../settings/SoundSettings";
 import { useContext, useLayoutEffect, useState } from "react";
 import { VisitsContext } from "../navigation/usePageNavigation";
 import {
   Database,
+  Bot,
   Palette,
   Target,
   Volume2,
@@ -30,6 +32,7 @@ import {
 
 const categories = [
   { id: "appearance", label: "外观", icon: Palette },
+  { id: "assistant", label: "模型服务", icon: Bot },
   { id: "local-data", label: "本地数据", icon: Database },
   { id: "sound", label: "声音", icon: Volume2 },
   { id: "tapping-precision", label: "击拍精度", icon: Target },
@@ -160,6 +163,7 @@ export default function SettingsPage() {
             </section>
           )}
           {category === "local-data" && <LocalDataSettings />}
+          {category === "assistant" && <ModelServiceSettings />}
           {category === "sound" && <SoundSettings />}
           {category === "tapping-precision" && <TappingPrecisionSettings />}
         </div>
