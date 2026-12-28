@@ -1,14 +1,21 @@
 import * as Popover from "@radix-ui/react-popover";
 import { useQuery } from "@tanstack/react-query";
-import { Ellipsis, History, PanelLeftClose, PanelLeftOpen, Pencil, SquarePen, Trash2, X } from "lucide-react";
+import { CircleAlert, CircleStop, Ellipsis, History, LoaderCircle, PanelLeftClose, PanelLeftOpen, Pencil, SquarePen, Trash2, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router";
 import { conversationPath } from "../navigation/usePageNavigation";
-import { conversationList, type ConversationSummary } from "./conversations";
+import { conversationList, type ConversationSummary, type LiveConversations, type TurnStatus } from "./conversations";
+import { pendingPath, type ConversationRoute } from "./useConversationRoute";
 import { ConversationDialog } from "./ConversationDialog";
 import { lockModalScroll } from "../ui/modalScroll";
 
-export default function ConversationSidebar({ conversationId, busy, onReset }: { conversationId?: string; busy: boolean; onReset: () => void }) {
+type Props = {
+  route: ConversationRoute;
+  live: LiveConversations;
+  onDiscard: (key: string) => void;
+};
+
+export default function ConversationSidebar({ route, live, onDiscard }: Props) {
   const [collapsed, setCollapsed] = useState(false);
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<{ action: "rename" | "delete"; conversation: ConversationSummary }>();
@@ -31,27 +38,41 @@ export default function ConversationSidebar({ conversationId, busy, onReset }: {
     };
   }, [open]);
 
-  const newChat = busy
-    ? <button className="new-chat" disabled><SquarePen size={18} />新对话</button>
-    : <Link className="new-chat" to="/" title="新对话" onClick={event => {
-        if (conversationId || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-        event.preventDefault();
-        onReset();
-      }}><SquarePen size={18} />新对话</Link>;
+  function remove(key: string) {
+    onDiscard(key);
+    if (key === route.key) {
+      setOpen(false);
+      void navigate("/", { replace: true });
+    }
+  }
+  const newChat = <Link className="new-chat" to="/" title="新对话" onClick={() => setOpen(false)}>
+    <SquarePen size={18} />新对话
+  </Link>;
+  const pending = Array.from(live).filter(([, item]) => !item.session.history).reverse();
   const history = <nav aria-label="历史会话" className="conversation-list">
     {list.isPending && <p role="status">正在读取对话…</p>}
     {list.isError && <button onClick={() => void list.refetch()}>读取失败，点击重试</button>}
-    {list.data?.length === 0 && <p>还没有保存的对话</p>}
+    {!pending.length && list.data?.length === 0 && <p>还没有保存的对话</p>}
+    {pending.map(([key, { title, status }]) => <div className="conversation-row" key={key}>
+      <Link to={pendingPath(key)} title={title} aria-current={key === route.key ? "page" : undefined}
+        onClick={() => setOpen(false)}>{title}</Link>
+      <TurnIndicator status={status} />
+      {status !== "generating" && <button className="conversation-options" aria-label={`移除未保存的对话「${title}」`}
+        onClick={() => remove(key)}><X size={16} /></button>}
+    </div>)}
     {list.data?.map(conversation => {
       const { id, title } = conversation;
+      if (pending.some(([, item]) => item.savedId === id)) return null;
+      const status = live.get(route.keyFor(id))?.status;
       return <div className="conversation-row" key={id}>
-        <Link to={conversationPath(id)} title={title} aria-current={id === conversationId ? "page" : undefined}
-          aria-disabled={busy || undefined} onClick={event => {
-            if (busy || id === conversationId) event.preventDefault();
+        <Link to={conversationPath(id)} title={title} aria-current={id === route.conversationId ? "page" : undefined}
+          onClick={event => {
+            if (id === route.conversationId) event.preventDefault();
             setOpen(false);
           }}>{title}</Link>
+        {status && <TurnIndicator status={status} />}
         <Popover.Root>
-          <Popover.Trigger className="conversation-options" aria-label={`管理对话「${title}」`} disabled={busy}>
+          <Popover.Trigger className="conversation-options" aria-label={`管理对话「${title}」`} disabled={status === "generating"}>
             <Ellipsis size={18} />
           </Popover.Trigger>
           <Popover.Content className="conversation-actions" aria-label="对话操作" align="end" sideOffset={4} collisionPadding={8}>
@@ -94,11 +115,13 @@ export default function ConversationSidebar({ conversationId, busy, onReset }: {
       </div>
       {open && history}
     </dialog>
-    {editing && <ConversationDialog {...editing} onClose={() => setEditing(undefined)} onDeleted={() => {
-      if (editing.conversation.id === conversationId) {
-        setOpen(false);
-        void navigate("/", { replace: true });
-      }
-    }} />}
+    {editing && <ConversationDialog {...editing} onClose={() => setEditing(undefined)}
+      onDeleted={() => remove(route.keyFor(editing.conversation.id))} />}
   </>;
+}
+
+function TurnIndicator({ status }: { status: TurnStatus }) {
+  if (status === "generating") return <LoaderCircle className="conversation-generating" size={16} aria-label="生成中" />;
+  if (status === "stopped") return <CircleStop size={16} aria-label="已停止" />;
+  return <CircleAlert size={16} aria-label="回复失败" />;
 }

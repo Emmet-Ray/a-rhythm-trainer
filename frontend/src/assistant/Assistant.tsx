@@ -1,13 +1,13 @@
 import { useQuery } from "@tanstack/react-query";
 import { assistantModels } from "../api/assistantModels";
-import { Link, useNavigationType } from "react-router";
+import { Link } from "react-router";
 import { isFileUIPart } from "ai";
 import { messageText, useConversationChat } from "./conversations";
-import { scoreImageTypes, useScoreImages } from "./scoreImage";
+import { scoreImageTypes, scoreImages, type ScoreAttachment } from "./scoreImage";
 import ScoreThumbnail from "./ScoreThumbnail";
 import { ArrowDown, ArrowUp, ImagePlus, RefreshCw, Square, X } from "lucide-react";
-import { Fragment, Suspense, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { conversationPath, VisitsContext } from "../navigation/usePageNavigation";
+import { Fragment, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import type { ConversationRoute } from "./useConversationRoute";
 import { preloadable } from "../navigation/preloadable";
 import ConversationSidebar from "./ConversationSidebar";
 import ModelSelector from "./ModelSelector";
@@ -25,15 +25,12 @@ function preferredModel() {
 const messageModule = preloadable(() => import("./MessageParts"));
 const MessageParts = messageModule.Component;
 
-interface AssistantProps {
-  active: boolean;
-  conversationId?: string;
-  onCreated: (id: string) => void;
-}
+type Draft = { text: string; attachments: ScoreAttachment[]; model?: string };
+const emptyDraft: Draft = { text: "", attachments: [] };
 
-export default function Assistant({ active, conversationId, onCreated }: AssistantProps) {
-  const visits = useContext(VisitsContext);
-  const { chat, history, sendQuestion, regenerateReply, turnSaved } = useConversationChat(active, conversationId, onCreated);
+export default function Assistant({ route }: { route: ConversationRoute }) {
+  const { active, conversationId } = route;
+  const { sessionKey, chat, history, sendQuestion, regenerateReply, turnSaved, live, discard } = useConversationChat(route);
   const { messages, status, stop } = chat;
   const lastQuestion = messages.findLast(message => message.role === "user");
   const savedIds = useMemo(() => new Set(history.data?.messages.map(message => message.id)), [history.data]);
@@ -42,36 +39,49 @@ export default function Assistant({ active, conversationId, onCreated }: Assista
   ) ?? false, [history.data]);
   const available = useQuery({ ...assistantModels, enabled: active });
   const [preference, setPreference] = useState(preferredModel);
-  const [selection, setSelection] = useState<string>();
-  const [draft, setDraft] = useState("");
-  const scores = useScoreImages();
+  const [drafts, setDrafts] = useState(() => new Map<string, Draft>());
+  // 首次提交后路由可能还在过渡，此时输入的下一句已经属于发起请求的 Chat。
+  const draftKey = route.key ?? (live.has(sessionKey) ? sessionKey : "new");
+  const { text: draft, attachments, model: selection } = drafts.get(draftKey) ?? emptyDraft;
+  const models = available.data?.models ?? [];
+  // 仅新对话可默认使用首个模型，历史消息不能在未选择时发给其他服务商。
+  const defaultModelId = conversationId ? history.data?.messages.at(-1)?.metadata?.model : preference ?? models[0]?.id;
+  const modelId = selection ?? defaultModelId;
+  const model = models.find(item => item.id === modelId);
+  function updateDraft(change: (draft: Draft) => Draft) {
+    setDrafts(previous => {
+      const draft = previous.get(draftKey) ?? { ...emptyDraft, model: modelId };
+      return new Map(previous).set(draftKey, change(draft));
+    });
+  }
+  const scores = scoreImages(attachments, update => updateDraft(current => ({
+    ...current, attachments: update(current.attachments),
+  })));
+  function forget(key: string) {
+    route.forget(key);
+    discard(key);
+    setDrafts(previous => {
+      const next = new Map(previous);
+      next.delete(key);
+      return next;
+    });
+  }
   const fileInput = useRef<HTMLInputElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   const log = useRef<HTMLDivElement>(null);
   const turns = useRef<HTMLDivElement>(null);
   const [following, setFollowing] = useState(true);
+  const [readingKey, setReadingKey] = useState(draftKey);
+  if (readingKey !== draftKey) {
+    setReadingKey(draftKey);
+    setFollowing(true);
+  }
   const busy = status === "submitted" || status === "streaming";
   const empty = messages.length === 0;
-  const navigation = useNavigationType();
-  const [draftId, setDraftId] = useState(conversationId);
-  if (draftId !== conversationId) {
-    // 首轮保存只补上地址，保留生成期间输入的下一句（包括正在其他栏目时）。
-    if (draftId || (active && navigation !== "REPLACE")) {
-      setDraft("");
-      scores.clear();
-      setFollowing(true);
-    }
-    setSelection(undefined);
-    setDraftId(conversationId);
-  }
 
   useEffect(() => {
     if (active && conversationId) void messageModule.preload();
   }, [active, conversationId]);
-
-  useLayoutEffect(() => {
-    if (busy) return visits?.protectConversation(conversationPath(conversationId));
-  }, [busy, visits, conversationId]);
 
   useLayoutEffect(() => {
     const viewport = log.current;
@@ -83,16 +93,11 @@ export default function Assistant({ active, conversationId, onCreated }: Assista
     observer.observe(turns.current);
     observer.observe(viewport);
     return () => observer.disconnect();
-  }, [active, conversationId, empty, following]);
+  }, [active, draftKey, empty, following]);
 
   if (!active) return null;
 
-  const models = available.data?.models ?? [];
   const catalogError = available.data && Object.values(available.data.providers).some(status => status !== "ready");
-  // 仅新对话可默认使用首个模型，历史消息不能在未选择时发给其他服务商。
-  const defaultModelId = conversationId ? history.data?.messages.at(-1)?.metadata?.model : preference ?? models[0]?.id;
-  const modelId = selection ?? defaultModelId;
-  const model = models.find(item => item.id === modelId);
   const canReply = !!model && (model.supportsImages || !hasSavedImages);
   const canRetry = canReply && (model.supportsImages || !lastQuestion?.parts.some(isFileUIPart));
   const incompatible = model && !model.supportsImages && (hasSavedImages || scores.files.length > 0);
@@ -101,9 +106,12 @@ export default function Assistant({ active, conversationId, onCreated }: Assista
   function send() {
     if (!model || !canSend || busy) return;
     setFollowing(true);
-    void sendQuestion(model.id, draft.trim(), scores.files);
-    setDraft("");
-    scores.clear();
+    if (!sendQuestion(model.id, draft.trim(), scores.files)) return;
+    setDrafts(previous => {
+      const next = new Map(previous);
+      next.delete(draftKey);
+      return next.set(sessionKey, { ...emptyDraft, model: model.id });
+    });
     input.current?.focus();
   }
 
@@ -121,17 +129,9 @@ export default function Assistant({ active, conversationId, onCreated }: Assista
     void regenerateReply(model.id, lastQuestion.id);
   }
 
-  function resetNewChat() {
-    chat.setMessages([]);
-    chat.clearError();
-    setDraft("");
-    scores.clear();
-    input.current?.focus();
-  }
-
   const waitingForHistory = conversationId && !history.data;
   return <div className="assistant-workspace">
-    <ConversationSidebar conversationId={conversationId} busy={busy} onReset={resetNewChat} />
+    <ConversationSidebar route={route} live={live} onDiscard={forget} />
     <section className="design-system assistant" aria-label="节奏助手">
       <title>节奏助手 · 节奏训练</title>
       {waitingForHistory && (history.isPending ? <LoadingPlaceholder label="正在恢复对话…" /> :
@@ -207,16 +207,19 @@ export default function Assistant({ active, conversationId, onCreated }: Assista
               void scores.add(event.clipboardData.files);
             }}
             onFocus={() => { void messageModule.preload(); }}
-            value={draft} onChange={event => setDraft(event.target.value)}
+            value={draft} onChange={event => {
+              const text = event.target.value;
+              updateDraft(current => ({ ...current, text }));
+            }}
             onKeyDown={event => {
               if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing && event.keyCode !== 229) {
                 event.preventDefault();
                 send();
               }
             }} />
-          {models.length > 0 && <ModelSelector models={models} selected={model} disabled={busy}
-            requiresImages={hasSavedImages} onSelect={id => {
-              setSelection(id);
+          {models.length > 0 && <ModelSelector models={models} selected={model}
+            requiresImages={hasSavedImages || (busy && !!lastQuestion?.parts.some(isFileUIPart))} onSelect={id => {
+              updateDraft(current => ({ ...current, model: id }));
               setPreference(id);
               try { localStorage.setItem(preferenceKey, id); } catch { /* 仅在当前页面记住选择。 */ }
             }} />}

@@ -1,9 +1,9 @@
 import { convertFileListToFileUIParts, type FileUIPart } from "ai";
-import { useState } from "react";
+
 
 export const scoreImageTypes = ["image/jpeg", "image/png", "image/webp", "image/gif"];
 const MiB = 1024 * 1024;
-type ScoreAttachment =
+export type ScoreAttachment =
   | { type: "loading"; size: number }
   | { type: "ready"; size: number; file: FileUIPart }
   | { type: "error"; size: 0; message: string };
@@ -22,8 +22,10 @@ async function readImage(file: FileUIPart, size: number): Promise<ScoreAttachmen
   }
 }
 
-export function useScoreImages() {
-  const [attachments, setAttachments] = useState<ScoreAttachment[]>([]);
+export function scoreImages(
+  attachments: ScoreAttachment[],
+  setAttachments: (update: (current: ScoreAttachment[]) => ScoreAttachment[]) => void,
+) {
 
   async function add(files: FileList) {
     const selected = Array.from(files);
@@ -45,7 +47,7 @@ export function useScoreImages() {
         results = [{ type: "error", size: 0, message: "无法读取谱图，请重新选择图片。" }];
       }
     }
-    // 每批占住添加时的位置。换会话或移除后，迟到的结果不会重新出现。
+    // 在原草稿中替换占位，已移除的图片不会因读取完成而重新出现。
     setAttachments(current => current.flatMap(item => item === pending ? results : [item]));
   }
 
@@ -53,6 +55,5 @@ export function useScoreImages() {
   return {
     attachments, files, add,
     remove: (target: ScoreAttachment) => setAttachments(current => current.filter(item => item !== target)),
-    clear: () => setAttachments([]),
   };
 }

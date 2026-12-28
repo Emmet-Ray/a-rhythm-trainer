@@ -1,9 +1,10 @@
 import { AISDKError, APICallError, DefaultChatTransport, isTextUIPart, validateUIMessages, type FileUIPart, type UIMessage } from "ai";
 import { modelErrorHint } from "../api/assistantModels";
 import type { ExerciseDraft } from "../exercises/customExercises";
-import { useChat } from "@ai-sdk/react";
-import { useRef, useState } from "react";
-import { queryOptions, skipToken, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Chat, useChat } from "@ai-sdk/react";
+import { useMemo, useState, type Dispatch, type SetStateAction } from "react";
+import { type QueryClient, queryOptions, skipToken, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import type { ConversationRoute } from "./useConversationRoute";
 
 const conversationsUrl = "/api/assistant/conversations";
 
@@ -78,8 +79,8 @@ function failureNotice(error: Error): TurnNotice {
 // 服务端拥有历史。只发送本次提问，避免把停止或失败的轮次带入下一次请求。
 const transport = new DefaultChatTransport<Message>({
   api: "/api/assistant/chat",
-  prepareSendMessagesRequest: ({ id, trigger, messages, body }) => ({
-    body: { ...body, id, trigger, messages: messages.slice(-1) },
+  prepareSendMessagesRequest: ({ trigger, messages, body }) => ({
+    body: { ...body, trigger, messages: messages.slice(-1) },
   }),
 });
 
@@ -120,75 +121,130 @@ async function loadConversation(id: string, signal: AbortSignal): Promise<Conver
   return { id, headId, messages: await validateUIMessages<Message>({ messages }) };
 }
 
-export function useConversationChat(active: boolean, conversationId: string | undefined, onCreated: (id: string) => void) {
-  const client = useQueryClient();
-  const history = useQuery({
-    queryKey: conversationKey(conversationId),
-    queryFn: conversationId ? ({ signal }) => loadConversation(conversationId, signal) : skipToken,
-    enabled: active && !!conversationId,
-    staleTime: Infinity,
-  });
-  const outcome = useRef<{ id: string; headId: string } | TurnNotice | null>(null);
-  const beforeRegeneration = useRef<Message[] | null>(null);
-  const [turnSaved, setTurnSaved] = useState(false);
-  const chat = useChat<Message>({
-    id: history.data?.id ?? "new",
-    messages: history.data?.messages,
+type TurnRequest = { text: string; files: FileUIPart[]; messageId?: string } | { regenerate: string };
+export type TurnStatus = "generating" | "stopped" | "failed";
+type LiveConversation = {
+  session: ReturnType<typeof createSession>;
+  title: string;
+  status: TurnStatus;
+  savedId?: string;
+};
+export type LiveConversations = Map<string, LiveConversation>;
+
+function createSession(
+  client: QueryClient,
+  history: Conversation | null | undefined,
+  localKey: string | undefined,
+  setLive: Dispatch<SetStateAction<LiveConversations>>,
+  onCreated: (key: string, id: string) => void,
+) {
+  let outcome: { id: string; headId: string } | TurnNotice | undefined;
+  let beforeRegeneration: Message[] | undefined;
+  const chat = new Chat<Message>({
+    messages: history?.messages,
     transport,
-    throttle: 50,
     onData(part) {
       if (part.type !== "data-conversation-saved") return;
       const headId = part.data.entry_ids.at(-1);
-      if (!headId || !part.data.conversation_id) return;
-      outcome.current = { id: part.data.conversation_id, headId };
-      // 确认事件可能先于节流后的消息渲染到达，不能从渲染快照推断回复 ID。
-      setTurnSaved(true);
+      const id = part.data.conversation_id;
+      if (!headId || !id) return;
+      outcome = { id, headId };
+      update({ savedId: id });
     },
     onError(error) {
-      outcome.current ??= failureNotice(error);
+      outcome ??= failureNotice(error);
     },
     onFinish({ messages, isAbort, isDisconnect }) {
-      // 保存事件先于标题写入。等流结束再刷新列表，只缓存已确认保存的这一轮。
-      const turn = outcome.current;
-      outcome.current = null;
-      const original = beforeRegeneration.current;
-      beforeRegeneration.current = null;
+      const turn = outcome;
+      const original = beforeRegeneration;
+      beforeRegeneration = undefined;
+      outcome = undefined;
       if (!turn || "kind" in turn) {
         const notice: TurnNotice = isAbort ? { kind: "stopped", text: "已停止生成" }
           : isDisconnect ? unconfirmed : turn ?? unconfirmed;
-        // regenerate 会先移除原答案。没有收到保存确认时，恢复整轮（包括工具卡片）。
+        // 重新生成会先移除原答案，未保存时恢复整轮（包括工具卡片）。
         const visible = original ?? messages;
-        // 提示仅附在本地这轮的末条消息上。重试替换原提问时，SDK 会一起移除它。
         const last = visible.at(-1);
-        if (last) chat.setMessages([...visible.slice(0, -1), { ...last, notice }]);
-        if (notice.kind === "unconfirmed" && !conversationId) {
+        if (last) chat.messages = [...visible.slice(0, -1), { ...last, notice }];
+        update({ status: isAbort ? "stopped" : "failed" });
+        if (notice.kind === "unconfirmed" && !history) {
           void client.invalidateQueries({ queryKey: conversationList.queryKey });
         }
         return;
       }
-      const { id, headId } = turn;
-      client.setQueryData<Conversation>(conversationKey(id), previous => {
-        const saved = previous?.messages ?? [];
-        // 历史中的卡片和文字可能是多条 assistant 消息，按提问确定替换范围。
-        const end = original ? saved.findLastIndex(message => message.role === "user") : saved.length;
-        return { id, headId, messages: [...saved.slice(0, end), ...messages.slice(-2)] };
+      // 基于提交时的历史合并，后台生成期间缓存可能已过期。
+      const saved = history?.messages ?? [];
+      const end = original ? saved.findLastIndex(message => message.role === "user") : saved.length;
+      client.setQueryData<Conversation>(conversationKey(turn.id), {
+        ...turn, messages: [...saved.slice(0, end), ...messages.slice(-2)],
       });
-      if (!conversationId) {
+      if (!history) {
+        onCreated(key, turn.id);
         void client.invalidateQueries({ queryKey: conversationList.queryKey });
-        onCreated(id);
       }
+      setLive(previous => {
+        const next = new Map(previous);
+        next.delete(key);
+        return next;
+      });
     },
   });
+  const key = localKey ?? chat.id;
+  function update(change: Partial<LiveConversation>) {
+    setLive(previous => {
+      const current = previous.get(key);
+      return current ? new Map(previous).set(key, { ...current, ...change }) : previous;
+    });
+  }
+  function submit(model: string, request: TurnRequest) {
+    if (chat.status === "submitted" || chat.status === "streaming") return false;
+    const title = "text" in request ? Array.from(request.text).slice(0, 40).join("") || "谱图击拍练习" : "";
+    setLive(previous => new Map(previous).set(key, { session, title, status: "generating" }));
+    const body = { id: history?.id ?? "new", model, pydanticAiEntryId: history?.headId };
+    if ("regenerate" in request) {
+      beforeRegeneration = chat.messages;
+      void chat.regenerate({ messageId: request.regenerate, body });
+    } else {
+      void chat.sendMessage({
+        ...request, text: request.text || undefined, metadata: { sentAt: new Date().toISOString() },
+      }, { body });
+    }
+    return true;
+  }
+  const session = { key, chat, history, submit };
+  return session;
+}
+
+export function useConversationChat(route: ConversationRoute) {
+  const { active, key, conversationId, onCreated } = route;
+  const client = useQueryClient();
+  // 只保留生成中或有未保存内容的 Chat，已保存的历史交给 Query 管理。
+  const [live, setLive] = useState<LiveConversations>(() => new Map());
+  const current = key ? live.get(key) : undefined;
+  const history = useQuery({
+    queryKey: conversationKey(conversationId),
+    queryFn: conversationId ? ({ signal }) => loadConversation(conversationId, signal) : skipToken,
+    enabled: active && !!conversationId && !current,
+    staleTime: Infinity,
+    placeholderData: current?.session.history,
+  });
+  const session = useMemo(() => current?.session ?? createSession(client, history.data, key, setLive, onCreated),
+    [current?.session, client, history.data, key, onCreated]);
+  const chat = useChat({ chat: session.chat, throttle: 50 });
   function sendQuestion(model: string, text: string, files: FileUIPart[], messageId?: string) {
-    setTurnSaved(false);
-    return chat.sendMessage({
-      files, text: text || undefined, messageId, metadata: { sentAt: new Date().toISOString() },
-    }, { body: { model, pydanticAiEntryId: history.data?.headId } });
+    if (!session.submit(model, { text, files, messageId })) return false;
+    if (!key) route.start(session.key);
+    return true;
   }
   function regenerateReply(model: string, questionId: string) {
-    beforeRegeneration.current = chat.messages;
-    setTurnSaved(false);
-    return chat.regenerate({ messageId: questionId, body: { model, pydanticAiEntryId: history.data?.headId } });
+    session.submit(model, { regenerate: questionId });
   }
-  return { chat, history, sendQuestion, regenerateReply, turnSaved };
+  function discard(key: string) {
+    setLive(previous => {
+      const next = new Map(previous);
+      next.delete(key);
+      return next;
+    });
+  }
+  return { sessionKey: session.key, chat, history, sendQuestion, regenerateReply, turnSaved: !!current?.savedId, live, discard };
 }

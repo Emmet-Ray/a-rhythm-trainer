@@ -83,7 +83,7 @@ async page => {
   check(submissions.at(-1).id === "new", "新对话不应沿用上一条会话 ID");
   check(new URL(page.url()).pathname === "/", "首次回复失败应留在新对话");
   await newChat.click();
-  check(await log.count() === 0, "重新开始应清除未保存的内容");
+  await log.waitFor({ state: "detached", timeout: 3000 });
   const releaseSecond = await holdNextReply();
   await ask("三连音");
   await page.getByRole("link", { name: "练习", exact: true }).click();
@@ -104,10 +104,12 @@ async page => {
   check(detailReads === readsBeforeSwitch, "切回对话应使用缓存");
   await ask("慢速回复");
   await log.getByText("第一拍", { exact: true }).waitFor({ timeout: 5000 });
-  check(await second.getAttribute("aria-disabled") === "true", "生成期间应禁用会话切换");
-  check(await sidebar.getByRole("button", { name: /管理对话/ }).first().isDisabled(), "生成期间应禁用对话管理");
+  check(await sidebar.getByRole("button", { name: "管理对话「切分音怎么数？」" }).first().isDisabled(), "生成期间保护当前对话");
+  check(await sidebar.getByRole("button", { name: "管理对话「三连音」" }).first().isEnabled(), "其他对话可以管理");
   await page.goBack();
-  await page.getByRole("dialog", { name: "正在生成回复" }).getByText("知道了").click();
+  await page.waitForURL(secondUrl);
+  await log.getByText("第一个问题是三连音").waitFor();
+  await page.goForward();
   await page.waitForURL(firstUrl);
   await page.getByRole("button", { name: "停止生成" }).click();
   await send.waitFor({ timeout: 2000 });
@@ -121,7 +123,7 @@ async page => {
   await replies.nth(2).waitFor({ timeout: 5000 });
   check(await alert.count() === 0, "再次发送应清除错误");
   await send.waitFor();
-  check(await sidebar.getByRole("link").first().innerText() === "三连音", "追问不应改变创建顺序");
+  check(await sidebar.locator('a[href^="/chat/"]').first().innerText() === "三连音", "追问不应改变创建顺序");
   await page.setViewportSize({ width: 1600, height: 540 });
   const side = await sidebar.boundingBox();
   const viewport = await log.boundingBox();
@@ -166,5 +168,5 @@ async page => {
   await page.goto(new URL("/chat/missing", page.url()).href);
   await page.getByText("对话不存在。").waitFor();
   check(await input.count() === 0, "不存在的地址不应允许提交");
-  return "新建与切换、缓存、导航保护、跨页、刷新续聊、停止与失败、恢复重试和手机布局通过";
+  return "新建与切换、缓存、前进后退、跨页、刷新续聊、停止与失败、恢复重试和手机布局通过";
 }

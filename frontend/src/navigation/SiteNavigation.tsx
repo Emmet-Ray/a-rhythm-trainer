@@ -27,7 +27,7 @@ function NavigationLinks({ assistantPath, onNavigate, compact = false }: { assis
     {destinations.map(({ path, label, shortLabel, icon: Icon }) => {
       const practice = path === "/practice";
       const destination = path === "/" ? assistantPath : path === "/settings" ? settingsDestination : path;
-      const active = practice ? isPracticePath(pathname) : path === "/" ? pathname === assistantPath : pathname === path || pathname.startsWith(path + "/");
+      const active = practice ? isPracticePath(pathname) : path === "/" ? pathname + search === assistantPath : pathname === path || pathname.startsWith(path + "/");
       return <Link key={path} to={destination}
       className={path === "/settings" ? "site-settings-link" : undefined}
       aria-current={active ? destination === pathname + search ? "page" : "location" : undefined}

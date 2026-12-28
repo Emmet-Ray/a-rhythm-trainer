@@ -1,5 +1,8 @@
+import asyncio
 import json
 import os
+from concurrent.futures import ThreadPoolExecutor
+from threading import Event
 
 import httpx2
 import pytest
@@ -191,6 +194,56 @@ def test_refresh_uses_current_provider_catalogs_and_isolates_failures(tmp_path, 
         assert not data["models"][1]["supportsImages"]
 
 
+def chat_response(request, model, text):
+    chunk = {
+        "id": "reply", "model": model, "object": "chat.completion.chunk", "created": 1,
+        "choices": [{"index": 0, "delta": {"role": "assistant", "content": text}, "finish_reason": "stop"}],
+    }
+    return httpx2.Response(
+        200, headers={"Content-Type": "text/event-stream"},
+        text="data: " + json.dumps(chunk) + "\n\ndata: [DONE]\n\n", request=request,
+    )
+
+
+def test_overlapping_chats_keep_separate_histories(monkeypatch):
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "sk-test")
+    started, release = Event(), Event()
+
+    async def send(self, request, **kwargs):
+        data = json.loads(request.content)
+        question = data["messages"][-1]["content"]
+        if question.startswith("A"):
+            started.set()
+            assert await asyncio.to_thread(release.wait, 5)
+        return chat_response(request, data["model"], "答" + question)
+
+    monkeypatch.setattr(httpx2.AsyncClient, "send", send)
+    with TestClient(create_app(), headers=ORIGIN) as client, ThreadPoolExecutor(1) as pool:
+        def overlap(a, b):
+            started.clear()
+            release.clear()
+            first = pool.submit(client.post, CHAT_URL, json=a)
+            try:
+                assert started.wait(5)
+                second_id = saved_id(client.post(CHAT_URL, json=b))
+            finally:
+                release.set()
+            return saved_id(first.result()), second_id
+
+        def history(conversation_id):
+            return client.get(f"{CONVERSATIONS_URL}/{conversation_id}").json()
+
+        a, b = overlap(submit("A1"), submit("B1"))
+        assert a != b
+        assert overlap(
+            {**submit("A2", "2", a), "pydanticAiEntryId": history(a)["headId"]},
+            {**submit("B2", "2", b), "pydanticAiEntryId": history(b)["headId"]},
+        ) == (a, b)
+        assert [m["parts"][0]["text"] for m in history(a)["messages"]] == ["A1", "答A1", "A2", "答A2"]
+        assert [m["parts"][0]["text"] for m in history(b)["messages"]] == ["B1", "答B1", "B2", "答B2"]
+        assert [item["id"] for item in client.get(CONVERSATIONS_URL).json()] == [b, a]
+
+
 @pytest.mark.parametrize("load_empty_list", [False, True])
 def test_chat_does_not_depend_on_model_list(monkeypatch, load_empty_list):
     monkeypatch.setenv("DEEPSEEK_API_KEY", "sk-test")
@@ -201,14 +254,7 @@ def test_chat_does_not_depend_on_model_list(monkeypatch, load_empty_list):
         if request.url.path == "/models":
             return httpx2.Response(200, json={"data": []}, request=request)
         assert json.loads(request.content)["model"] == "future-chat"
-        chunk = {
-            "id": "reply", "model": "future-chat", "object": "chat.completion.chunk", "created": 1,
-            "choices": [{"index": 0, "delta": {"role": "assistant", "content": "你好"}, "finish_reason": "stop"}],
-        }
-        return httpx2.Response(
-            200, headers={"Content-Type": "text/event-stream"},
-            text="data: " + json.dumps(chunk) + "\n\ndata: [DONE]\n\n", request=request,
-        )
+        return chat_response(request, "future-chat", "你好")
 
     monkeypatch.setattr(httpx2.AsyncClient, "send", send)
     with TestClient(create_app(), headers=ORIGIN) as client:

@@ -5,16 +5,10 @@ type Visit = { key: string; path: string };
  */
 export class PageVisits {
   editorDirty = false;
-  generatingConversationPath?: string;
 
   protectEditor() {
     this.editorDirty = true;
     return () => { this.editorDirty = false; };
-  }
-
-  protectConversation(path: string) {
-    this.generatingConversationPath = path;
-    return () => { this.generatingConversationPath = undefined; };
   }
 
   private history: Visit[] = [];

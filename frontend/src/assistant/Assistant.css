@@ -27,7 +27,8 @@
 @media (min-width: 1001px) and (hover: hover) and (pointer: fine) {
   .conversation-row:not(:hover, :focus-within) .conversation-options[data-state="closed"] { opacity: 0; }
 }
-.conversation-list a[aria-disabled], .assistant-workspace .new-chat:disabled { cursor: not-allowed; opacity: .6; }
+.conversation-row > svg { flex: none; color: var(--ds-muted); }
+.conversation-row > .conversation-generating { margin-right: 10px; color: var(--accent); }
 .conversation-toolbar { display: none; }
 .conversation-error { margin: auto; text-align: center; }
 .conversation-error button { margin-top: 16px; }
@@ -106,7 +107,7 @@
 .assistant-tool-status { display: flex; align-items: center; gap: 7px; margin-bottom: 12px; font-size: 14px; line-height: 1.6; }
 .assistant-tool-status[data-state="failed"] svg { color: var(--ds-error); }
 @media (prefers-reduced-motion: no-preference) {
-  .assistant-tool-status[data-state="pending"] svg { animation: assistant-tool-spin 1s linear infinite; }
+  .conversation-generating, .assistant-tool-status[data-state="pending"] svg { animation: assistant-tool-spin 1s linear infinite; }
 }
 @keyframes assistant-tool-spin { to { transform: rotate(1turn); } }
 .assistant-composer {

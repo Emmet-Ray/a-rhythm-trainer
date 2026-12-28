@@ -3,12 +3,13 @@ import { PlaybackContext, PlaybackGroup } from "./practice/PlaybackGroup";
 import { Suspense, useEffect, useState } from "react";
 import { routeModules, preloadDestination, preloadLinkIntent } from "./navigation/routeModules";
 import { LoadingPlaceholder } from "./ui/LoadingPlaceholder";
-import { Route, Routes, useLocation, useMatch, useNavigate } from "react-router";
+import { Route, Routes, useLocation } from "react-router";
 import Assistant from "./assistant/Assistant";
+import { useConversationRoute } from "./assistant/useConversationRoute";
 import SiteNavigation from "./navigation/SiteNavigation";
 import NotFoundPage from "./pages/NotFoundPage";
 import { PageNavigation } from "./navigation/PageNavigation";
-import { conversationPath, conversationRoute, pageMountKey, useNavigationPresentation } from "./navigation/usePageNavigation";
+import { conversationRoute, pageMountKey, useNavigationPresentation } from "./navigation/usePageNavigation";
 import "./App.css";
 import "./design-system.css";
 
@@ -32,24 +33,14 @@ function AppShell() {
   const { pathname, key } = useLocation();
   useEffect(() => { void preloadDestination(pathname); }, [pathname]);
   useNavigationPresentation();
-  const chatRoute = useMatch(conversationRoute);
-  const assistantActive = pathname === "/" || !!chatRoute;
-  const navigate = useNavigate();
-  // 只在访问其他栏目时记住返回地址。打开助手页面时以 URL 为准。
-  const [lastConversationId, setLastConversationId] = useState<string>();
-  const conversationId = assistantActive ? chatRoute?.params.conversationId : lastConversationId;
-  if (assistantActive && lastConversationId !== conversationId) setLastConversationId(conversationId);
-  function showCreatedConversation(id: string) {
-    if (assistantActive) void navigate(conversationPath(id), { replace: true });
-    else setLastConversationId(id);
-  }
+  const conversation = useConversationRoute();
 
   return (
     <div className="site-shell" onPointerOver={preloadLinkIntent} onFocusCapture={preloadLinkIntent} onPointerDownCapture={preloadLinkIntent}>
       <a className="skip-link" href="#main-content">
         跳到主要内容
       </a>
-      <SiteNavigation assistantPath={conversationPath(conversationId)} />
+      <SiteNavigation assistantPath={conversation.path} />
       <main id="main-content" tabIndex={-1}>
         {/* 稳定的加载边界让路由过渡保留正文；只重建页面以隔离训练、编辑状态。 */}
         <Suspense
@@ -57,7 +48,7 @@ function AppShell() {
             <LoadingPlaceholder />
           }
         >
-          <Assistant active={assistantActive} conversationId={conversationId} onCreated={showCreatedConversation} />
+          <Assistant route={conversation} />
           <Routes key={pageMountKey(pathname, key)}>
             <Route path="/game" element={<GameLevelsPage />} />
             <Route path="/game/:levelId" element={<RhythmGamePage />} />

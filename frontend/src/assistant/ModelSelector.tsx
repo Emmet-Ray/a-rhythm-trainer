@@ -7,18 +7,17 @@ import { modelServices, type AssistantModel } from "../api/assistantModels";
 type Props = {
   models: AssistantModel[];
   selected?: AssistantModel;
-  disabled: boolean;
   requiresImages: boolean;
   onSelect: (id: string) => void;
 };
 
-export default function ModelSelector({ models, selected, disabled, requiresImages, onSelect }: Props) {
+export default function ModelSelector({ models, selected, requiresImages, onSelect }: Props) {
   const [open, setOpen] = useState(false);
   const [keyboard, setKeyboard] = useState(false);
   const search = useRef<HTMLInputElement>(null);
 
   return <Popover.Root open={open} onOpenChange={value => { setOpen(value); setKeyboard(false); }}>
-    <Popover.Trigger className="assistant-model-trigger" disabled={disabled} title="选择模型"
+    <Popover.Trigger className="assistant-model-trigger" title="选择模型"
       aria-label={selected ? `对话模型，${selected.name}` : "对话模型，选择模型"}>
       <span>{selected?.name ?? "选择模型"}</span>
       <ChevronDown size={14} aria-hidden="true" />
@@ -43,7 +42,7 @@ export default function ModelSelector({ models, selected, disabled, requiresImag
               const items = models.filter(item => item.id.startsWith(service.id + ":"));
               return items.length > 0 && <Command.Group key={service.id} heading={service.name}>
                 {items.map(item => <Command.Item key={item.id} value={item.id} keywords={[item.name, service.name]}
-                  disabled={disabled || (requiresImages && !item.supportsImages)}
+                  disabled={requiresImages && !item.supportsImages}
                   onSelect={() => { onSelect(item.id); setOpen(false); }}>
                   <span>{item.name}{requiresImages && !item.supportsImages && <small>不支持图片</small>}</span>
                   {selected?.id === item.id && <Check size={16} aria-label="当前模型" />}
