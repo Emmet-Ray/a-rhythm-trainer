@@ -31,10 +31,13 @@ async page => {
   await copy(reply).click();
   await reply.getByText("已复制").waitFor({ timeout: 2000 });
   check(await page.evaluate(() => window.copied) === "第一个问题是" + text, "复制保留原始 Markdown");
+  await page.evaluate(() => { navigator.clipboard.writeText = async () => { throw Error("denied"); }; });
+  await copy(reply).click();
+  await reply.getByText("复制失败，请手动复制").waitFor({ timeout: 2000 });
+  check(await log.evaluate(el => el.scrollWidth <= el.clientWidth), "窄屏下回复时间与复制反馈不撑宽消息区");
   await log.evaluate(el => { el.scrollTop = 0; });
   const latest = page.getByRole("button", { name: "回到最新消息" });
   await latest.waitFor({ timeout: 2000 });
-  await page.evaluate(() => { navigator.clipboard.writeText = async () => { throw Error("denied"); }; });
   await copy(question).click();
   await question.getByText("复制失败，请手动复制").waitFor({ timeout: 2000 });
   await latest.click();

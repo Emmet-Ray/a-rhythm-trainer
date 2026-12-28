@@ -79,6 +79,8 @@ async page => {
   await button("重试").click({ timeout: 3000 });
   await ready();
   check(sentUrls() === expected, "重试保留所有原图和顺序");
+  const imageTime = page.getByRole("group", { name: "你", exact: true }).last().locator("time");
+  check(await imageTime.count() === 1, "仅有多张谱图的提问共用一个发送时间");
   await hint.waitFor({ timeout: 3000 });
   await page.reload();
   await ready();
@@ -86,6 +88,7 @@ async page => {
   check(await textOnly.isDisabled(), "历史中有谱图时禁止切换到仅文字模型");
   await page.keyboard.press("Escape");
   check((await urls(sent)).join() === expected && await button("开始击拍").isEnabled(), "历史恢复图片和击拍卡片");
+  check(await imageTime.count() === 1, "刷新后恢复纯图片提问的时间");
   check(await hint.isVisible(), "历史卡片保留核对提示");
   await sent.first().click();
   await viewer.waitFor({ timeout: 3000 });

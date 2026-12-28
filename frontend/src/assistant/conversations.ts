@@ -33,7 +33,12 @@ export type TokenUsage = {
   cachedInputTokens?: number;
   reasoningTokens?: number;
 };
-export type Message = UIMessage<{ usage?: TokenUsage; model?: string }, {
+export type Message = UIMessage<{
+  usage?: TokenUsage;
+  model?: string;
+  sentAt?: string;
+  pydantic_ai?: { timestamp?: string };
+}, {
   "conversation-saved": SavedTurn;
 }, { create_rhythm_exercise: ExerciseTool; get_practice_history: PracticeHistoryTool }> & { notice?: TurnNotice };
 type Conversation = { id: string; headId: string; messages: Message[] };
@@ -174,7 +179,9 @@ export function useConversationChat(active: boolean, conversationId: string | un
   });
   function sendQuestion(model: string, text: string, files: FileUIPart[], messageId?: string) {
     setTurnSaved(false);
-    return chat.sendMessage({ files, text: text || undefined, messageId }, { body: { model, pydanticAiEntryId: history.data?.headId } });
+    return chat.sendMessage({
+      files, text: text || undefined, messageId, metadata: { sentAt: new Date().toISOString() },
+    }, { body: { model, pydanticAiEntryId: history.data?.headId } });
   }
   function regenerateReply(model: string, questionId: string) {
     beforeRegeneration.current = chat.messages;

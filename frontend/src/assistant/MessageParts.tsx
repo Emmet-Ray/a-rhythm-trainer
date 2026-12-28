@@ -36,17 +36,21 @@ function ExercisePlaceholder({ label, compact }: { label: string; compact: boole
 const formatTokens = new Intl.NumberFormat("zh-CN").format;
 const formatHitRate = new Intl.NumberFormat("zh-CN", { style: "percent", maximumFractionDigits: 1 }).format;
 
-function TokenCount({ inputTokens, outputTokens, cachedInputTokens, reasoningTokens }: TokenUsage) {
+function TokenUsagePopover({ modelName, usage }: { modelName?: string; usage: TokenUsage }) {
+  const { inputTokens, outputTokens, cachedInputTokens, reasoningTokens } = usage;
   const total = formatTokens(inputTokens + outputTokens);
   const input = formatTokens(inputTokens);
   const output = formatTokens(outputTokens);
   return <Popover.Root>
-    <Popover.Trigger className="token-count" title={`输入 ${input} · 输出 ${output}`} aria-label={`${total} tokens，查看用量明细`}>
-      {total} tokens<ChevronDown size={13} aria-hidden="true" />
+    <Popover.Trigger className="usage-trigger" title={`本轮用量 · ${total} tokens`}
+      aria-label={`${modelName ?? "本轮"}，${total} tokens，查看用量明细`}>
+      {modelName ? <span className="reply-model">{modelName}</span> : `${total} tokens`}
+      <ChevronDown size={13} aria-hidden="true" />
     </Popover.Trigger>
     <Popover.Portal>
       <Popover.Content className="design-system token-details" aria-label="本轮 Token 用量"
         side="top" align="start" sideOffset={6} collisionPadding={12} hideWhenDetached>
+        {modelName && <strong>{modelName}</strong>}
         <dl>
           <div><dt>输入</dt><dd>{input}</dd></div>
           {cachedInputTokens === undefined
@@ -67,12 +71,16 @@ function TokenCount({ inputTokens, outputTokens, cachedInputTokens, reasoningTok
   </Popover.Root>;
 }
 
-function MessageActions({ text, usage, modelName, children }: {
+const messageTime = new Intl.DateTimeFormat("zh-CN", { hour: "2-digit", minute: "2-digit" });
+
+function MessageActions({ text, usage, modelName, timestamp, children }: {
   text: string;
   usage?: TokenUsage;
   modelName?: string;
+  timestamp?: string;
   children: ReactNode;
 }) {
+  const date = timestamp ? new Date(timestamp) : null;
   const [feedback, setFeedback] = useState("");
   useEffect(() => {
     if (!feedback) return;
@@ -92,8 +100,10 @@ function MessageActions({ text, usage, modelName, children }: {
       {feedback === "已复制" ? <Check size={16} /> : <Copy size={16} />}
     </button>}
     {children}
-    {usage && <TokenCount {...usage} />}
-    {modelName && <span className="reply-model" title={modelName}>{modelName}</span>}
+    {usage ? <TokenUsagePopover modelName={modelName} usage={usage} />
+      : modelName && <span className="reply-model" title={modelName}>{modelName}</span>}
+    {date && Number.isFinite(date.getTime()) &&
+      <time dateTime={timestamp} title={date.toLocaleString("zh-CN")}>{messageTime.format(date)}</time>}
     <span role="status">{feedback}</span>
   </div>;
 }
@@ -141,10 +151,11 @@ export default memo(function MessageParts({ message, models, streaming, saved, c
   const text = streaming && message.role === "assistant" ? "" : messageText(message);
   const { usage, model } = message.role === "assistant" && !streaming ? message.metadata ?? {} : {};
   const modelName = model && (models.find(item => item.id === model)?.name ?? model);
+  const timestamp = message.metadata?.sentAt ?? message.metadata?.pydantic_ai?.timestamp;
   return <div className="assistant-message" data-role={message.role} role="group"
     aria-label={message.role === "user" ? "你" : "节奏助手"}>
     {content}
-    {(text.trim() || children || usage || modelName) &&
-      <MessageActions text={text} usage={usage} modelName={modelName}>{children}</MessageActions>}
+    {(text.trim() || children || usage || modelName || (images.length > 0 && timestamp)) &&
+      <MessageActions text={text} usage={usage} modelName={modelName} timestamp={timestamp}>{children}</MessageActions>}
   </div>;
 });

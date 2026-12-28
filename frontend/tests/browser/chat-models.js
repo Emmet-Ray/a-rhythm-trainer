@@ -75,6 +75,8 @@ async page => {
   await input.fill("继续");
   await waitModel("选择模型");
   check(await replyModel.count() === 0, "历史未记录模型时不应推测回复来源");
+  const usage = page.getByRole("log").getByRole("button", { name: /查看用量明细/ });
+  check((await usage.innerText()).endsWith(" tokens"), "未记录模型时可通过总量查看明细");
   check(await button("发送").isDisabled(), "历史未记录模型时不能自动选用列表首项");
   await page.unroute("**/api/assistant/conversations/*");
   await page.setViewportSize({ width: 390, height: 844 });

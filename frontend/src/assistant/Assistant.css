@@ -67,30 +67,37 @@
 .assistant-message > .assistant-markdown + * { margin-top: 14px; }
 .assistant-message .message-actions { display: flex; align-items: center; gap: 6px; margin-top: 5px; font-size: 13px; }
 .message-actions .reply-model { color: var(--ds-muted); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.message-actions > :not(.reply-model) { flex: none; }
+.message-actions time { color: var(--ds-muted); font-variant-numeric: tabular-nums; }
+.message-actions > button:not(.usage-trigger), .message-actions time { flex: none; }
 .assistant-message[data-role="user"] .message-actions { flex-direction: row-reverse; }
+.assistant-message[data-role="user"] time { order: -1; }
+@container assistant (max-width: 480px) {
+  .assistant-message[data-role="assistant"] .message-actions:has([role="status"]:not(:empty)) :is(.usage-trigger, .reply-model, time) { display: none; }
+}
 .assistant .message-actions button {
   display: grid; place-items: center; min-height: 32px; width: 32px; padding: 0; color: var(--ds-muted);
   border: 0; border-radius: 8px; background: transparent; box-shadow: none;
 }
 .assistant .message-actions button:is(:hover, [data-state="open"]) { background: var(--ds-hover); color: var(--ds-ink); }
-.assistant .message-actions .token-count {
-  display: flex; align-items: center; gap: 4px; width: auto; padding: 0 6px;
+.assistant .message-actions .usage-trigger {
+  display: flex; align-items: center; gap: 4px; width: auto; min-width: 0; padding: 0 6px;
   font: inherit; font-variant-numeric: tabular-nums; white-space: nowrap;
 }
-.token-count[data-state="open"] svg { transform: rotate(180deg); }
+.usage-trigger svg { flex: none; }
+.usage-trigger[data-state="open"] svg { transform: rotate(180deg); }
 .design-system.token-details {
   z-index: 10; width: min(248px, calc(100vw - 24px)); padding: 14px 16px;
   border: 1px solid var(--ds-line); border-radius: 14px; background: var(--ds-surface);
   box-shadow: 0 6px 24px #0002; font-size: 14px; font-variant-numeric: tabular-nums;
 }
+.token-details strong { display: block; margin-bottom: 10px; overflow-wrap: anywhere; }
 .token-details dl { display: grid; gap: 6px; margin: 0; }
 .token-details dl > div { display: flex; justify-content: space-between; gap: 8px; }
 .token-details dd { margin: 0; }
 .token-details .token-subtotal { padding-left: 12px; color: var(--ds-muted); font-size: 13px; }
 .token-details dl > div:last-child { border-top: 1px solid var(--ds-line); margin-top: 4px; padding-top: 10px; font-weight: 600; }
 @media (hover: hover) and (pointer: fine) {
-  .assistant-message:not(:hover, :focus-within) .message-actions[data-visible="false"] { opacity: 0; }
+  .assistant-message:not(:hover, :focus-within) .message-actions[data-visible="false"] button { opacity: 0; }
 }
 .turn-notice { display: flex; align-items: center; gap: 12px; margin: -8px 0 24px; font-size: 14px; overflow-wrap: anywhere; }
 .assistant .turn-notice button { flex: none; min-height: 36px; padding: 6px 14px; border-radius: 18px; box-shadow: none; font-size: 14px; }
