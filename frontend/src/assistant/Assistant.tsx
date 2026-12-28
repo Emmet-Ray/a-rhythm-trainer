@@ -88,7 +88,7 @@ export default function Assistant({ active, conversationId, onCreated }: Assista
   if (!active) return null;
 
   const models = available.data?.models ?? [];
-  const catalogError = available.data && Object.values(available.data.providers).includes("error");
+  const catalogError = available.data && Object.values(available.data.providers).some(status => status !== "ready");
   // 仅新对话可默认使用首个模型，历史消息不能在未选择时发给其他服务商。
   const defaultModelId = conversationId ? history.data?.messages.at(-1)?.metadata?.model : preference ?? models[0]?.id;
   const modelId = selection ?? defaultModelId;
@@ -170,7 +170,7 @@ export default function Assistant({ active, conversationId, onCreated }: Assista
                   </Fragment>;
                 })}
               </Suspense>
-              {status === "submitted" && <p role="status">正在回复…</p>}
+              {status === "submitted" && <p role="status">正在思考…</p>}
             </div>
           </div>
         )}

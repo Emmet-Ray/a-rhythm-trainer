@@ -106,6 +106,24 @@ async page => {
   const fake = "sk-only-browser-test";
   await button("管理 DeepSeek").click();
   check(!await key.inputValue(), "取消后不保留密钥草稿");
+  const dialog = page.getByRole("dialog", { name: "DeepSeek" });
+  await page.route("**/api/assistant/models/deepseek", route => route.abort(), { times: 1 });
+  await key.fill(fake);
+  await button("保存").click();
+  await dialog.getByRole("alert").filter({ hasText: "无法确认配置是否已保存" }).waitFor({ timeout: 3000 });
+  for (const [code, expected] of [
+    ["model_auth", "API Key 无效"], ["model_quota", "额度不足"], ["model_rate_limit", "过于频繁"],
+    ["model_timeout", "超时"], ["model_unavailable", "暂时不可用"], ["private", "无法验证"],
+  ]) {
+    await page.route("**/api/assistant/models/deepseek", route => route.fulfill({
+      status: 400, json: { detail: { code, message: "private " + fake } },
+    }), { times: 1 });
+    await key.fill(fake);
+    await button("保存").click();
+    await dialog.getByRole("alert").filter({ hasText: expected }).waitFor({ timeout: 3000 });
+    check(!(await dialog.innerText()).includes("private"), "验证失败不能回显上游错误");
+    check(await key.inputValue() === fake && await dialog.getByText("2 个模型").isVisible(), "验证失败后保留输入和可用模型");
+  }
   await key.fill(fake);
   await button("保存").click();
   await page.getByText("API Key 已保存").waitFor();

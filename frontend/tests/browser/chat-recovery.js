@@ -18,10 +18,10 @@ async page => {
     await log.getByRole("alert").filter({ hasText: expected }).waitFor({ timeout: 3000 });
     check(requests.length === count + 1, "不能自动重发消息");
   };
-  const partial = (error = false) => route => {
+  const partial = errorText => route => {
     const frames = [{ type: "start" }, { type: "text-start", id: "1" },
       { type: "text-delta", id: "1", delta: "半段回复" }];
-    if (error) frames.push({ type: "error", errorText: "private DEEPSEEK_API_KEY error" });
+    if (errorText) frames.push({ type: "error", errorText });
     return route.fulfill({ contentType: "text/event-stream",
       body: frames.map(frame => "data: " + JSON.stringify(frame) + "\n\n").join("") });
   };
@@ -53,16 +53,26 @@ async page => {
   await resend("再举个例子");
   check(requests.at(-1).model === "deepseek:deepseek-v4-pro", "应使用重新选择的模型重试");
   check(modelRequests === 1, "聊天、失败和切换模型重试都应复用页面已有的模型列表");
-  await fail("继续解释", partial(true), "回复失败");
+  await fail("继续解释", partial("private DEEPSEEK_API_KEY error"), "回复失败");
   check(!(await log.innerText()).includes("DEEPSEEK_API_KEY"), "不能根据上游异常文本推断密钥缺失");
   await resend("继续解释");
   check(!(await log.innerText()).includes("半段回复"), "应替换失败的部分回复");
+  for (const [code, expected] of [
+    ["model_auth", "凭证无效"], ["model_quota", "额度不足"], ["model_rate_limit", "过于频繁"],
+    ["model_timeout", "超时"], ["model_unavailable", "暂时不可用"], ["model_not_found", "刷新模型列表"],
+    ["codex_refresh_failed", "重新登录并重启后端"],
+  ]) {
+    await fail("继续", partial(code), expected);
+    check((await log.getByRole("alert").innerText()).includes("本轮未保存") && await retry.isVisible(), "明确失败可重试");
+  }
   await fail("格式错误", route => route.fulfill({ status: 422, body: "DEEPSEEK_API_KEY" }), "格式有误");
   check(await retry.count() === 0, "输入错误不应原样重试");
   await fail("提前结束", partial(), "无法确认");
   check(await retry.count() === 0, "缺少保存确认时不可直接重试");
   await fail("流格式损坏", route => route.fulfill({ contentType: "text/event-stream", body: "data: {\n\n" }), "无法确认");
   check(await retry.count() === 0, "无法解析的流不能视为明确失败");
+  await fail("网关超时", route => route.fulfill({ status: 504, body: "private timeout" }), "无法确认");
+  check(await retry.count() === 0, "网关超时无法确认后端是否已保存");
   await fail("网络中断", route => route.abort(), "无法确认");
   check(await retry.count() === 0, "断线后不可直接重试");
   await page.reload();

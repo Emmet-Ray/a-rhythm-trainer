@@ -13,18 +13,33 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, Validation
 from pydantic_ai import AgentRunResult, Conversation, RunUsage, UserError, UserPromptPart
 from pydantic_ai.conversation_store import ConversationStore
 from pydantic_ai.messages import ModelMessage, ModelResponse
-from pydantic_ai.ui.vercel_ai import VercelAIAdapter
+from pydantic_ai.ui.vercel_ai import VercelAIAdapter, VercelAIEventStream
 from pydantic_ai.ui.vercel_ai.response_types import ErrorChunk, MessageMetadataChunk
 
 from api.dependencies import DatabaseEngine, get_assistant_models, get_conversation_store
 from api.http_policy import OriginCheckedRoute
 from assistant.agent import create_rhythm_agent
-from assistant.models import AssistantModels
+from assistant.models import AssistantModels, KeyValidationError, model_error_code
 from settings import DeepSeekSettings
 
 router = APIRouter(prefix="/api/assistant", route_class=OriginCheckedRoute)
 _rhythm_agent = create_rhythm_agent()
 TITLE_LIMIT = 40
+
+
+class _AssistantEventStream(VercelAIEventStream):
+    async def on_error(self, error: Exception):
+        # 保留 SDK 对未完成工具调用的收尾，只替换可能含密钥的异常原文。
+        async for event in super().on_error(error):
+            yield ErrorChunk(error_text=model_error_code(error)) if isinstance(event, ErrorChunk) else event
+
+
+class _AssistantAdapter(VercelAIAdapter):
+    def build_event_stream(self):
+        return _AssistantEventStream(
+            self.run_input, accept=self.accept, sdk_version=self.sdk_version,
+            server_message_id=self.server_message_id, manage_system_prompt=self.manage_system_prompt,
+        )
 
 
 class RenameConversation(BaseModel):
@@ -94,8 +109,10 @@ async def list_models(refresh: bool = False, models: AssistantModels = Depends(g
 async def configure_deepseek(body: DeepSeekSettings, models: AssistantModels = Depends(get_assistant_models)):
     try:
         return await models.set_deepseek_key(body.api_key)
+    except KeyValidationError as error:
+        raise HTTPException(400, detail={"code": error.code}) from None
     except (OSError, UnicodeError):
-        raise HTTPException(503, "无法更新密钥，请检查 .env 文件的编码和读写权限。") from None
+        raise HTTPException(503, detail={"code": "key_write_failed"}) from None
 
 
 @router.post("/chat")
@@ -106,7 +123,7 @@ async def chat(
     conversation_store: ConversationStore = Depends(get_conversation_store),
 ):
     try:
-        adapter = await VercelAIAdapter.from_request(
+        adapter = await _AssistantAdapter.from_request(
             request,
             agent=_rhythm_agent,
             conversation_store=conversation_store,
@@ -146,8 +163,7 @@ async def chat(
             async for event in adapter.run_stream(
                 model=model, deps=engine, conversation_id=conversation_id, on_complete=on_complete,
             ):
-                # Adapter 默认把上游异常原文发往浏览器，其中可能包含凭证片段。
-                yield ErrorChunk(error_text="模型回复失败。") if isinstance(event, ErrorChunk) else event
+                yield event
 
     return adapter.streaming_response(stream())
 

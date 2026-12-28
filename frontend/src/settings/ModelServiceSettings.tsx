@@ -1,6 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
-import { assistantModels, fetchAssistantModels, modelServices, saveDeepSeekKey, type ModelService } from "../api/assistantModels";
+import {
+  assistantModels, fetchAssistantModels, modelErrorHint, modelServices, ModelSettingsError, saveDeepSeekKey, type ModelService,
+} from "../api/assistantModels";
 import { AsyncStatus } from "../ui/AsyncStatus";
 import { useConfirm } from "../ui/confirmation";
 import { Modal } from "../ui/Modal";
@@ -48,7 +50,7 @@ export default function ModelServiceSettings() {
         <div className="model-service-summary">
           <h3>{service.name} <span>{apiKey ? "API Key" : "订阅授权"}</span></h3>
           <p>{apiKey ? (configured ? "已配置" : "未配置") : (configured ? "已读取 Codex 登录信息" : "未登录 Codex")}
-            {configured === "error" && " · 模型列表读取失败"}</p>
+            {configured && configured !== "ready" && " · 模型列表读取失败"}</p>
         </div>
         <button aria-label={`${action} ${service.name}`} disabled={busy}
           onClick={() => { update.reset(); setActive(service); }}>{action}</button>
@@ -66,7 +68,7 @@ export default function ModelServiceSettings() {
           <div className="app-dialog-footer">
             <button type="button" disabled={busy} onClick={close}>取消</button>
             <button className="app-dialog-primary" type="submit" disabled={busy}>
-              {busy && update.variables === "save" ? "正在保存…" : "保存"}
+              {busy && update.variables === "save" ? "正在验证…" : "保存"}
             </button>
           </div>
         </form>}
@@ -82,9 +84,14 @@ export default function ModelServiceSettings() {
           {deepSeek && data.deepSeekKeySource === "file" &&
             <button type="button" className="danger" disabled={busy} onClick={removeKey}>移除 API Key</button>}
         </div>}
-        {update.isError && <p role="alert" className="settings-message">{update.error.message}</p>}
-        {!update.isError && status === "error" &&
-          <p role="alert" className="settings-message">模型列表读取失败，请检查凭证或网络后刷新。</p>}
+        {update.isError && <p role="alert" className="settings-message">
+          {update.error instanceof ModelSettingsError ? update.error.message
+            : update.variables === "refresh" ? "无法刷新模型列表，请稍后重试。" : ModelSettingsError.unconfirmed}
+        </p>}
+        {!update.isError && status && status !== "ready" &&
+          <p role="alert" className="settings-message">
+            {modelErrorHint(status, active.id) ?? "模型列表读取失败，请检查凭证或网络后刷新。"}
+          </p>}
       </>}
     </Modal>}
     {update.isSuccess && update.variables !== "refresh" &&

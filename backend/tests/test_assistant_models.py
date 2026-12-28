@@ -5,6 +5,7 @@ import httpx2
 import pytest
 from dotenv import dotenv_values
 from fastapi.testclient import TestClient
+from pydantic_ai.providers.openai_codex import CredentialsRefreshError
 
 from main import create_app
 from tests.test_chat import CHAT_URL, CODEX, CONVERSATIONS_URL, FLASH, PRO, create_chat_app, saved_id, stream_events, submit
@@ -84,6 +85,7 @@ def test_failed_env_write_keeps_current_models(tmp_path, monkeypatch):
     with TestClient(create_app(), headers=ORIGIN) as client:
         response = client.put(DEEPSEEK, json={"apiKey": "sk-not-saved"})
         assert response.status_code == 503 and "sk-not-saved" not in response.text
+        assert response.json()["detail"]["code"] == "key_write_failed"
         assert client.get(MODELS).json()["deepSeekKeySource"] == "environment"
 
 
@@ -123,6 +125,24 @@ def test_switch_model_only_after_saved_reply():
         assert client.get(url).json()["messages"][-1]["metadata"]["model"] == CODEX
 
 
+def test_codex_refresh_failure_is_safe_in_settings_and_chat(tmp_path, monkeypatch):
+    (tmp_path / "auth.json").write_text(json.dumps({
+        "tokens": dict.fromkeys(["access_token", "refresh_token", "account_id"], "mock"),
+    }))
+
+    async def send(self, request, **kwargs):
+        raise CredentialsRefreshError("private token error")
+
+    monkeypatch.setattr(httpx2.AsyncClient, "send", send)
+    with TestClient(create_app(), headers=ORIGIN) as client:
+        catalog = client.get(MODELS)
+        assert catalog.json()["providers"] == {"openai-codex": "codex_refresh_failed"}
+        response = client.post(CHAT_URL, json={**submit("hi"), "model": CODEX})
+        error, = stream_events(response, "error")
+        assert error["errorText"] == "codex_refresh_failed"
+        assert "private" not in catalog.text + response.text
+
+
 def test_model_list_reuses_successful_requests_until_refresh_or_key_change(monkeypatch):
     monkeypatch.setenv("DEEPSEEK_API_KEY", "sk-test")
     authorizations = []
@@ -157,17 +177,18 @@ def test_refresh_uses_current_provider_catalogs_and_isolates_failures(tmp_path, 
         response = client.get(MODELS, params={"refresh": True})
         assert "private error" not in response.text
         data = response.json()
-        assert data["providers"] == {"deepseek": "ready", "openai-codex": "error"}
+        assert data["providers"] == {"deepseek": "ready", "openai-codex": "model_unavailable"}
         assert data["models"][0] == {"id": "deepseek:future", "name": "Future", "supportsImages": True}
         assert [m["id"] for m in data["models"]] == ["deepseek:future"]
         catalogs["api.deepseek.com"] = None
         catalogs["chatgpt.com"] = {"models": [{"slug": "future", "visibility": "list", "input_modalities": ["text"]}]}
         assert [m["id"] for m in client.get(MODELS).json()["models"]] == ["deepseek:future", "openai-codex:future"]
         catalogs["chatgpt.com"] = None
-        data = client.put(DEEPSEEK, json={"apiKey": "sk-other"}).json()
-        assert data["providers"] == {"deepseek": "error", "openai-codex": "ready"}
-        assert [m["id"] for m in data["models"]] == ["openai-codex:future"]
-        assert not data["models"][0]["supportsImages"]
+        assert client.put(DEEPSEEK, json={"apiKey": "sk-other"}).status_code == 400
+        data = client.get(MODELS).json()
+        assert data["providers"] == {"deepseek": "ready", "openai-codex": "ready"}
+        assert [m["id"] for m in data["models"]] == ["deepseek:future", "openai-codex:future"]
+        assert not data["models"][1]["supportsImages"]
 
 
 @pytest.mark.parametrize("load_empty_list", [False, True])
@@ -200,16 +221,54 @@ def test_chat_does_not_depend_on_model_list(monkeypatch, load_empty_list):
         assert requests == ["/chat/completions"]
 
 
-def test_provider_rejects_model_without_leaking_error_or_saving_turn(monkeypatch):
-    monkeypatch.setenv("DEEPSEEK_API_KEY", "sk-test")
+@pytest.mark.parametrize(("status", "code"), [
+    (401, "model_auth"), (402, "model_quota"), (403, "model_forbidden"), (429, "model_rate_limit"),
+    (503, "model_unavailable"), (504, "model_timeout"), (None, "model_timeout"), (400, "model_error"),
+    (404, "model_not_found"), (429, "model_quota"),
+])
+def test_provider_failure_keeps_key_and_reports_safe_error(tmp_path, monkeypatch, status, code):
+    env = tmp_path / ".env"
+    original = "DEEPSEEK_API_KEY=sk-original\n"
+    env.write_text(original)
+    requests = []
 
     async def send(self, request, **kwargs):
-        assert request.url.path == "/chat/completions"
-        return httpx2.Response(404, json={"error": {"message": "private model error"}}, request=request)
+        auth = request.headers["authorization"]
+        requests.append((request.url.path, auth))
+        if len(requests) == 1:
+            return httpx2.Response(200, json={"data": [{"id": "deepseek-flash"}]}, request=request)
+        if status is None:
+            raise httpx2.ReadTimeout(f"private {auth}", request=request)
+        detail = {"message": f"private {auth}"}
+        if status == 429 and code == "model_quota":
+            detail["code"] = "insufficient_quota"
+        return httpx2.Response(status, json={"error": detail}, headers={"x-should-retry": "false"}, request=request)
 
     monkeypatch.setattr(httpx2.AsyncClient, "send", send)
     with TestClient(create_app(), headers=ORIGIN) as client:
+        before = client.get(MODELS).json()
+        result = client.put(DEEPSEEK, json={"apiKey": "sk-candidate"})
+        assert result.status_code == 400
+        assert result.json() == {"detail": {"code": "model_error" if status == 404 else code}}
+        assert env.read_text() == original
+        assert client.get(MODELS).json() == before
+        assert requests == [("/models", "Bearer sk-original"), ("/models", "Bearer sk-candidate")]
         response = client.post(CHAT_URL, json=submit("hi"))
-        assert list(stream_events(response, "error"))
-        assert "private model error" not in response.text
+        assert requests[-1] == ("/chat/completions", "Bearer sk-original")
+        error, = stream_events(response, "error")
+        assert error["errorText"] == code
+        assert "private" not in response.text and "sk-original" not in response.text
+        assert not list(stream_events(response, "data-conversation-saved"))
         assert client.get(CONVERSATIONS_URL).json() == []
+
+
+@pytest.mark.parametrize(("catalog", "code"), [
+    ({"data": []}, "model_catalog_empty"), ({"unexpected": "private"}, "model_error"),
+])
+def test_unusable_catalog_does_not_create_key(tmp_path, catalogs, catalog, code):
+    catalogs["api.deepseek.com"] = catalog
+    with TestClient(create_app(), headers=ORIGIN) as client:
+        response = client.put(DEEPSEEK, json={"apiKey": "sk-new"})
+        assert response.status_code == 400 and response.json() == {"detail": {"code": code}}
+        assert not (tmp_path / ".env").exists()
+        assert client.get(MODELS).json()["deepSeekKeySource"] is None

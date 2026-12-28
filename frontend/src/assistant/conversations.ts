@@ -1,4 +1,5 @@
 import { AISDKError, APICallError, DefaultChatTransport, isTextUIPart, validateUIMessages, type FileUIPart, type UIMessage } from "ai";
+import { modelErrorHint } from "../api/assistantModels";
 import type { ExerciseDraft } from "../exercises/customExercises";
 import { useChat } from "@ai-sdk/react";
 import { useRef, useState } from "react";
@@ -69,8 +70,9 @@ function failureNotice(error: Error): TurnNotice {
   }
   // 断线或 SDK 无法解析流时，服务端可能已保存，不能直接重发。
   if (error instanceof TypeError || AISDKError.isInstance(error)) return unconfirmed;
-  // Adapter 的流式 error 可能包含供应商响应原文。
-  return { kind: "retry", text: "回复失败，本轮未保存。" };
+  // SDK 把流式 error 事件的 errorText 放在 Error.message 中。
+  const hint = modelErrorHint(error.message);
+  return { kind: "retry", text: hint ? "本轮未保存。" + hint : "回复失败，本轮未保存。" };
 }
 
 // 服务端拥有历史。只发送本次提问，避免把停止或失败的轮次带入下一次请求。

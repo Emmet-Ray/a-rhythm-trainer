@@ -3,18 +3,51 @@
 import asyncio
 
 import pydantic_ai
-from openai import OpenAIError
+import openai
 from pydantic import AliasChoices, BaseModel, Field
-from pydantic_ai import UserError
-from pydantic_ai.exceptions import ModelAPIError
+from pydantic_ai import UserError, exceptions
 from pydantic_ai.models import Model
 from pydantic_ai.models.openai import OpenAIChatModel
 from pydantic_ai.models.openai_codex import OpenAICodexModel
 from pydantic_ai.providers.deepseek import DeepSeekProvider
-from pydantic_ai.providers.openai_codex import OpenAICodexProvider
+from pydantic_ai.providers.openai_codex import CredentialsRefreshError, OpenAICodexProvider
 from pydantic_ai.settings import ModelSettings
 
 from settings import DeepSeekKey, read_deepseek_key, write_deepseek_key
+
+
+class KeyValidationError(Exception):
+    def __init__(self, code: str):
+        self.code = code
+
+
+def model_error_code(error: Exception) -> str:
+    """目录请求使用 OpenAI SDK，聊天使用 Pydantic AI。只向客户端传递固定错误码。"""
+    if isinstance(error, CredentialsRefreshError):
+        return "codex_refresh_failed"
+    status = error.status_code if isinstance(error, (openai.APIStatusError, exceptions.ModelHTTPError)) else None
+    if status == 403:
+        return "model_forbidden"
+    if status == 401 or isinstance(error, exceptions.ModelAuthenticationError):
+        return "model_auth"
+    if status == 402 or isinstance(error, exceptions.ModelQuotaExceededError) or (
+        isinstance(error, openai.APIError) and "insufficient_quota" in (error.code, error.type)
+    ):
+        return "model_quota"
+    if status == 429 or isinstance(error, exceptions.ModelRateLimitError):
+        return "model_rate_limit"
+    if status in (408, 504) or isinstance(error, (
+        TimeoutError, openai.APITimeoutError, exceptions.ModelTimeoutError, exceptions.ModelRequestTimeout,
+    )):
+        return "model_timeout"
+    if isinstance(error, (
+        openai.APIConnectionError, openai.InternalServerError, exceptions.ModelConnectionError,
+        exceptions.ModelUnavailableError, exceptions.ModelServerError,
+    )):
+        return "model_unavailable"
+    if isinstance(error, exceptions.ModelNotFoundError):
+        return "model_not_found"
+    return "model_error"
 
 
 class _ModelInfo(BaseModel):
@@ -36,10 +69,10 @@ async def _list_provider_models(provider: DeepSeekProvider | OpenAICodexProvider
             client = provider.client.with_options(timeout=8, max_retries=0)
             data = await client.get("/models", cast_to=dict, options={"params": params})
         entries = _ModelsResponse.model_validate(data).models
-    except (OpenAIError, ModelAPIError, UserError, ValueError):
-        return provider.name, None
+    except (openai.OpenAIError, exceptions.ModelAPIError, UserError, ValueError, TimeoutError) as error:
+        return provider.name, model_error_code(error), []
 
-    return provider.name, [
+    return provider.name, "ready", [
         {
             "id": f"{provider.name}:{entry.id}",
             "name": (entry.name or entry.id) + (" · Codex" if codex else ""),
@@ -75,20 +108,34 @@ class AssistantModels:
 
     async def _load_missing_catalogs(self):
         missing = (_list_provider_models(p) for name, p in self._providers.items() if name not in self._catalogs)
-        for name, items in await asyncio.gather(*missing):
-            if items is not None:
+        providers = dict.fromkeys(self._providers, "ready")
+        for name, status, items in await asyncio.gather(*missing):
+            providers[name] = status
+            if status == "ready":
                 self._catalogs[name] = items
         return {
             "models": [model for name in self._providers for model in self._catalogs.get(name, [])],
-            "providers": {name: "ready" if name in self._catalogs else "error" for name in self._providers},
+            "providers": providers,
             "deepSeekKeySource": self._key_source,
         }
 
     async def set_deepseek_key(self, key: DeepSeekKey | None):
         async with self._catalog_lock:
-            write_deepseek_key(key)
-            self._load_deepseek()
-            self._catalogs.pop("deepseek", None)
+            if key is None:
+                write_deepseek_key(None)
+                self._load_deepseek()
+                self._catalogs.pop("deepseek", None)
+            else:
+                provider = DeepSeekProvider(api_key=key.get_secret_value())
+                _, status, items = await _list_provider_models(provider)
+                if status != "ready":
+                    raise KeyValidationError(status)
+                if not items:
+                    raise KeyValidationError("model_catalog_empty")
+                write_deepseek_key(key)
+                self._providers["deepseek"] = provider
+                self._catalogs["deepseek"] = items
+                self._key_source = "file"
             return await self._load_missing_catalogs()
 
     def get_model(self, model_id: str) -> Model | None:
