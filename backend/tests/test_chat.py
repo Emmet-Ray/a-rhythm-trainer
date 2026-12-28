@@ -99,7 +99,10 @@ class MockAssistantModels:
 
     async def list_models(self, *, refresh: bool = False):
         return {
-            "models": [{"id": key, "name": key, "supportsImages": key != PRO} for key in (FLASH, PRO, CODEX)],
+            "models": [
+                {"id": key, "name": key, "supportsImages": key != PRO, "contextWindow": window}
+                for key, window in ((FLASH, 1_000_000), (PRO, None), (CODEX, 272_000))
+            ],
             "providers": {"deepseek": "ready", "openai-codex": "ready"},
             "deepSeekKeySource": self.key_source,
         }
@@ -214,11 +217,13 @@ def test_token_usage_is_reported_once_per_turn_in_stream_and_history(client):
     entries = client.portal.call(client.app.state.resources.conversation_store.load_entries, conversation_id)
     requests = [entry.message.usage for entry in entries if entry.message.kind == "response"]
     assert len(requests) == 4
+    assert next(stream_events(second, "message-metadata"))["messageMetadata"]["contextTokens"] == requests[-1].total_tokens
     assert streamed_usage(second) == {
         "inputTokens": sum(r.input_tokens for r in requests[1:]),
         "outputTokens": sum(r.output_tokens for r in requests[1:]),
     }
     messages = client.get(f"{CONVERSATIONS_URL}/{conversation_id}").json()["messages"]
+    assert messages[-1]["metadata"]["contextTokens"] == requests[-1].total_tokens
     assert [(i, m["metadata"]["usage"]) for i, m in enumerate(messages) if "usage" in m["metadata"]] == [
         (1, streamed_usage(first)), (len(messages) - 1, streamed_usage(second)),
     ]
@@ -232,6 +237,10 @@ def test_cache_and_reasoning_tokens_are_subtotals():
     second = ModelResponse(parts=[], usage=RequestUsage(
         input_tokens=200, output_tokens=30, details={"prompt_cache_hit_tokens": 0},
     ))
+    assert _token_metadata([first, second])["contextTokens"] == 230
+    missing = ModelResponse(parts=[])
+    assert _token_metadata([first, missing]) == {}
+    assert _token_metadata([missing, second]) == {"contextTokens": 230}
     assert _token_metadata([first, second])["usage"] == {
         "inputTokens": 300, "outputTokens": 50, "cachedInputTokens": 60, "reasoningTokens": 12,
     }

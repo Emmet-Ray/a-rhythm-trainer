@@ -6,7 +6,7 @@ export const modelServices = [
   { id: "openai-codex", name: "ChatGPT" },
 ] as const;
 export type ModelService = typeof modelServices[number];
-export type AssistantModel = { id: string; name: string; supportsImages: boolean };
+export type AssistantModel = { id: string; name: string; supportsImages: boolean; contextWindow: number | null };
 type ModelOptions = {
   models: AssistantModel[];
   providers: Partial<Record<ModelService["id"], string>>;

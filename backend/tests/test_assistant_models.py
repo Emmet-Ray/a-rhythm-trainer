@@ -26,7 +26,7 @@ def catalogs(monkeypatch):
             {"id": "deepseek-v4-pro", "input_modalities": ["text"]},
         ]},
         "chatgpt.com": {"models": [
-            {"slug": "gpt-5.4", "visibility": "list", "input_modalities": ["text", "image"]},
+            {"slug": "gpt-5.4", "context_window": 272000, "visibility": "list", "input_modalities": ["text", "image"]},
             {"slug": "hidden", "visibility": "hide"},
         ]},
     }
@@ -113,6 +113,7 @@ def test_environment_key_and_codex_cli_are_independent(tmp_path, monkeypatch):
         response = client.get(MODELS)
         assert "private-test" not in response.text
         assert [m["id"] for m in response.json()["models"]] == [CODEX]
+        assert response.json()["models"][0]["contextWindow"] == 272000
     assert auth.read_text() == credentials
 
 
@@ -168,6 +169,19 @@ def test_model_list_reuses_successful_requests_until_refresh_or_key_change(monke
         assert authorizations == ["Bearer sk-test", "Bearer sk-test", "Bearer sk-other", "Bearer sk-test"]
 
 
+def test_context_window_prefers_catalog_then_model_profile(monkeypatch, catalogs):
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "sk-test")
+    catalogs["api.deepseek.com"]["data"] = [
+        {"id": "flash", "context_length": 128000}, {"id": "pro"}, {"id": "future", "context_window": -1},
+    ]
+    monkeypatch.setattr("assistant.models.infer_model_profile", lambda model: (
+        {"context_window": 256000} if model in ("deepseek:flash", "deepseek:pro") else {}
+    ))
+    with TestClient(create_app()) as client:
+        models = client.get(MODELS).json()["models"]
+        assert [m["contextWindow"] for m in models] == [128000, 256000, None]
+
+
 def test_refresh_uses_current_provider_catalogs_and_isolates_failures(tmp_path, monkeypatch, catalogs):
     monkeypatch.setenv("DEEPSEEK_API_KEY", "sk-test")
     (tmp_path / "auth.json").write_text(json.dumps({
@@ -181,7 +195,9 @@ def test_refresh_uses_current_provider_catalogs_and_isolates_failures(tmp_path, 
         assert "private error" not in response.text
         data = response.json()
         assert data["providers"] == {"deepseek": "ready", "openai-codex": "model_unavailable"}
-        assert data["models"][0] == {"id": "deepseek:future", "name": "Future", "supportsImages": True}
+        assert data["models"][0] == {
+            "id": "deepseek:future", "name": "Future", "supportsImages": True, "contextWindow": None,
+        }
         assert [m["id"] for m in data["models"]] == ["deepseek:future"]
         catalogs["api.deepseek.com"] = None
         catalogs["chatgpt.com"] = {"models": [{"slug": "future", "visibility": "list", "input_modalities": ["text"]}]}

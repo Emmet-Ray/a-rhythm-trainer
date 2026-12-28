@@ -9,6 +9,7 @@ import { Fragment, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useSta
 import type { ConversationRoute } from "./useConversationRoute";
 import { preloadable } from "../navigation/preloadable";
 import ConversationSidebar from "./ConversationSidebar";
+import ContextWindow from "./ContextWindow";
 import ModelSelector from "./ModelSelector";
 import { LoadingPlaceholder } from "../ui/LoadingPlaceholder";
 import BrandMark from "../brand/BrandMark";
@@ -213,6 +214,7 @@ export default function Assistant({ route }: { route: ConversationRoute }) {
               }
             }} />
           <div className="assistant-model-slot">
+            {model && <ContextWindow key={draftKey} model={model} lastReply={history.data?.messages.at(-1)} />}
             <ModelSelector models={models} selected={model} loading={available.isFetching}
               failed={catalogError} onRetry={() => void available.refetch()}
               requiresImages={hasSavedImages || (busy && !!lastQuestion?.parts.some(isFileUIPart))} onSelect={id => {

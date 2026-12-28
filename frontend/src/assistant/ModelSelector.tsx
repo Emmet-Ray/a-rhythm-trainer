@@ -6,6 +6,8 @@ import { Link } from "react-router";
 import { AsyncStatus } from "../ui/AsyncStatus";
 import { modelServices, type AssistantModel } from "../api/assistantModels";
 
+const compactTokens = new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 2 }).format;
+
 type Props = {
   models: AssistantModel[];
   selected?: AssistantModel;
@@ -64,7 +66,12 @@ export default function ModelSelector({ models, selected, loading, failed, onRet
                   disabled={requiresImages && !item.supportsImages}
                   onSelect={() => { onSelect(item.id); setOpen(false); }}>
                   <span>{item.name}{requiresImages && !item.supportsImages && <small>不支持图片</small>}</span>
-                  {selected?.id === item.id && <Check size={16} aria-label="当前模型" />}
+                  <span className="model-capacity">
+                    {item.contextWindow && <span title={`上下文窗口 ${item.contextWindow.toLocaleString("zh-CN")} tokens`}>
+                      {compactTokens(item.contextWindow)}
+                    </span>}
+                    {selected?.id === item.id && <Check size={16} aria-label="当前模型" />}
+                  </span>
                 </Command.Item>)}
               </Command.Group>;
             })}

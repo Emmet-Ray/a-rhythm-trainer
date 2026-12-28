@@ -55,26 +55,28 @@ class ConversationSummary(BaseModel):
 
 def _token_metadata(messages: Iterable[ModelMessage]):
     # Harness 的 result.usage 包含历史用量。流式回复和历史都只汇总本轮的模型请求。
+    requests = [message.usage for message in messages if isinstance(message, ModelResponse)]
+    if not requests:
+        return {}
+    # 工具调用可能多次传入同一段历史，上下文只看最后一次请求。
+    last = requests[-1]
+    metadata = {"contextTokens": last.total_tokens} if last.input_tokens else {}
     usage = RunUsage()
     cached_input: int | None = 0
-    for message in messages:
-        if isinstance(message, ModelResponse):
-            request = message.usage
-            if not request.total_tokens:
-                return {}
-            usage.incr(request)
-            # DeepSeek 可单独上报命中数。框架的默认 0 无法区分未上报和零命中。
-            hits = request.details.get("prompt_cache_hit_tokens", request.cache_read_tokens or None)
-            if cached_input is not None:
-                cached_input = cached_input + hits if hits is not None and 0 <= hits <= request.input_tokens else None
-    if not usage.total_tokens:
-        return {}
+    for request in requests:
+        if not request.total_tokens:
+            return metadata
+        usage.incr(request)
+        # DeepSeek 可单独上报命中数。框架的默认 0 无法区分未上报和零命中。
+        hits = request.details.get("prompt_cache_hit_tokens", request.cache_read_tokens or None)
+        if cached_input is not None:
+            cached_input = cached_input + hits if hits is not None and 0 <= hits <= request.input_tokens else None
     tokens = {"inputTokens": usage.input_tokens, "outputTokens": usage.output_tokens}
     if cached_input is not None:
         tokens["cachedInputTokens"] = cached_input
     if usage.output_reasoning_tokens:
         tokens["reasoningTokens"] = usage.output_reasoning_tokens
-    return {"usage": tokens}
+    return {**metadata, "usage": tokens}
 
 
 async def _initialize_conversation(

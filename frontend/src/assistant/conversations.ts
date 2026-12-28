@@ -37,6 +37,7 @@ export type TokenUsage = {
 };
 export type Message = UIMessage<{
   usage?: TokenUsage;
+  contextTokens?: number;
   model?: string;
   sentAt?: string;
   pydantic_ai?: { timestamp?: string };

@@ -4,9 +4,9 @@ import asyncio
 
 import pydantic_ai
 import openai
-from pydantic import AliasChoices, BaseModel, Field
+from pydantic import AliasChoices, BaseModel, Field, field_validator
 from pydantic_ai import UserError, exceptions
-from pydantic_ai.models import Model
+from pydantic_ai.models import Model, infer_model_profile
 from pydantic_ai.models.openai import OpenAIChatModel
 from pydantic_ai.models.openai_codex import OpenAICodexModel
 from pydantic_ai.providers.deepseek import DeepSeekProvider
@@ -55,6 +55,13 @@ class _ModelInfo(BaseModel):
     name: str | None = Field(default=None, validation_alias=AliasChoices("name", "display_name"))
     input_modalities: list[str] = Field(default_factory=list)
     visibility: str = "list"
+    context_window: int | None = Field(default=None, validation_alias=AliasChoices("context_window", "context_length"))
+
+    @field_validator("context_window", mode="before")
+    @classmethod
+    def valid_window(cls, value):
+        # 供应商未提供有效容量时仍可使用该模型。
+        return value if type(value) is int and value > 0 else None
 
 
 class _ModelsResponse(BaseModel):
@@ -77,6 +84,7 @@ async def _list_provider_models(provider: DeepSeekProvider | OpenAICodexProvider
             "id": f"{provider.name}:{entry.id}",
             "name": (entry.name or entry.id) + (" · Codex" if codex else ""),
             "supportsImages": "image" in entry.input_modalities,
+            "contextWindow": entry.context_window or infer_model_profile(f"{provider.name}:{entry.id}").get("context_window"),
         }
         for entry in entries if entry.visibility == "list"
     ]
