@@ -194,9 +194,9 @@ export function RhythmDictation({
         toolbar={
           <>
           <div className="dictation-playbar">
-            {/* 只重建播放器：切换范围/小节取消旧排程，草稿和验证结果仍保留。 */}
+            {/* 调速或切换播放范围时取消排程。作答选区只影响下一次播放。 */}
             <RhythmPlayback
-              key={[bpm, playbackScope, selectedMeasureIndex].join("-")}
+              key={`${bpm}-${playbackScope}`}
               bpm={bpm}
               metronomeEnabled={metronomeEnabled}
               onCountInChange={setCountdown}
