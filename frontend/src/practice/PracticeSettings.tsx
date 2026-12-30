@@ -15,6 +15,7 @@ import {
   getMetronomeAngle,
   MetronomePlaybackContext,
 } from "./MetronomePlayback";
+import { usePracticeKey } from "./usePracticeShortcuts";
 
 export type PracticeSettingsValue = { bpm: number; metronomeEnabled: boolean };
 
@@ -43,12 +44,14 @@ function parseBpm(value: string): number | null {
 export default function PracticeSettings({
   children,
   layout = "stacked",
+  tempoShortcuts = false,
   initialValue,
   onChange,
   extraControls,
 }: {
   children: (settings: PracticeSettingsValue, settingsPanel: ReactNode) => ReactNode;
   layout?: "stacked" | "sidebar";
+  tempoShortcuts?: boolean;
   initialValue?: PracticeSettingsValue;
   onChange?: (value: PracticeSettingsValue) => void;
   /** 工作区专属设置，置于节拍器和速度之后，不参与速度状态管理。 */
@@ -80,6 +83,18 @@ export default function PracticeSettings({
     setBpmInput(String(nextBpm));
     if (nextBpm !== bpm) onChange?.({ bpm: nextBpm, metronomeEnabled });
   }, [bpm, metronomeEnabled, onChange]);
+
+  function adjustBpm(delta: number) {
+    const next = Math.max(MIN_BPM, Math.min(MAX_BPM, bpm + delta));
+    if (next !== bpm) applyBpm(String(next));
+  }
+
+  usePracticeKey(event => {
+    if (!tempoShortcuts || dragRef.current) return;
+    const step = event.shiftKey ? 5 : 1;
+    if (event.code === "ArrowUp") return () => adjustBpm(step);
+    if (event.code === "ArrowDown") return () => adjustBpm(-step);
+  }, true);
 
   const cancelDrag = useCallback(() => {
     const drag = dragRef.current;
@@ -170,9 +185,10 @@ export default function PracticeSettings({
             type="button"
             className="tempo-step"
             aria-label="减速 5 BPM"
-            title="减速 5 BPM"
+            title={tempoShortcuts ? "减速（↓ 1 BPM，Shift + ↓ 5 BPM）" : "减速 5 BPM"}
+            aria-keyshortcuts={tempoShortcuts ? "Shift+ArrowDown" : undefined}
             disabled={bpm <= MIN_BPM}
-            onClick={() => applyBpm(String(Math.max(MIN_BPM, bpm - 5)))}
+            onClick={() => adjustBpm(-5)}
           >
             <Minus className="ui-icon" aria-hidden="true" />
           </button>
@@ -210,9 +226,10 @@ export default function PracticeSettings({
             type="button"
             className="tempo-step"
             aria-label="加速 5 BPM"
-            title="加速 5 BPM"
+            title={tempoShortcuts ? "加速（↑ 1 BPM，Shift + ↑ 5 BPM）" : "加速 5 BPM"}
+            aria-keyshortcuts={tempoShortcuts ? "Shift+ArrowUp" : undefined}
             disabled={bpm >= MAX_BPM}
-            onClick={() => applyBpm(String(Math.min(MAX_BPM, bpm + 5)))}
+            onClick={() => adjustBpm(5)}
           >
             <Plus className="ui-icon" aria-hidden="true" />
           </button>

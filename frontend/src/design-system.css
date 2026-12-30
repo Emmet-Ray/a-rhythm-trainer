@@ -407,6 +407,8 @@
 .design-system button[aria-keyshortcuts] { position: relative; }
 .design-system button[aria-keyshortcuts]:focus-visible:where(:not([data-pointer-focus]))::after { content: attr(title); position: absolute; top: calc(100% + 8px); left: 50%; transform: translateX(-50%); z-index: 5; padding: 6px 10px; border: 1px solid var(--ds-line); border-radius: 6px; background: var(--ds-surface); color: var(--ds-ink); font-size: 13px; font-weight: 400; white-space: nowrap; pointer-events: none; }
 .practice-shortcuts > button { anchor-name: --practice-shortcuts; }
+.practice-layout--training kbd { display: none; }
+.practice-controls .tempo-step[aria-keyshortcuts]:focus-visible::after { left: auto; right: 0; transform: none; }
 .practice-shortcuts-panel { position: fixed; inset: 150px 24px auto auto; margin: 0; width: 260px; max-width: calc(100vw - 32px); padding: 16px; border: 1px solid var(--ds-line); border-radius: 12px; background: var(--ds-surface); color: var(--ds-ink); box-shadow: 0 8px 32px #0002; }
 @supports (top: anchor(bottom)) {
   .practice-shortcuts-panel { position-anchor: --practice-shortcuts; inset: auto; top: anchor(bottom); right: anchor(right); margin-top: 8px; position-try-fallbacks: flip-block, flip-inline; }
@@ -502,7 +504,7 @@
 .practice-settings-row .draft-measure-navigation { min-width: 0; max-width: 100%; margin: 0; }
 .practice-settings-row .dictation-scope { display: flex; align-items: center; min-height: 44px; }
 .practice-settings-row .practice-scope-toggle { font-size: var(--ds-text-sm); color: var(--ds-muted); }
-.practice-controls .practice-toolbar { display: flex; align-items: center; flex-wrap: wrap; flex: 1 1 380px; gap: 12px; min-width: 0; }
+.practice-controls .practice-toolbar { display: flex; align-items: center; flex-wrap: wrap; flex: 1 1 392px; gap: 12px; min-width: 0; }
 .practice-controls .trainer-actions { justify-content: flex-start; flex-wrap: wrap; }
 .practice-controls .practice-settings { flex: 0 0 auto; display: flex; flex-wrap: nowrap; align-items: center; gap: 12px; padding: 0; border: 0; min-width: 0; }
 .practice-controls .practice-settings-row > .practice-settings:where(:not(:first-child)) { padding-left: 24px; border-left: 1px solid var(--ds-line); }
@@ -712,12 +714,30 @@
   .rhythm-editor-input-groups { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (min-width: 640px) and (any-pointer: fine) {
+  .practice-layout--training button:has(> kbd) {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    white-space: nowrap;
+  }
+  .practice-layout--training button > kbd { margin-left: var(--ds-space-2); }
+  .practice-layout--training kbd { display: inline-block; border: 0; font-weight: 600; text-align: center; }
+  .practice-layout--training button:disabled > kbd { opacity: .7; }
+  .practice-layout--training :is([data-action="start"], [data-source="question"][data-action="play"], .dictation-verify):enabled > kbd {
+    background: color-mix(in srgb, currentColor 16%, transparent);
+    color: inherit;
+  }
+  /* 播放和停止使用同一宽度，避免旁边的按钮随状态移动。 */
+  .rhythm-dictation .rhythm-playback-buttons button[data-source="question"],
+  .rhythm-trainer .trainer-actions button:first-child { min-width: 174px; }
+  .rhythm-dictation .rhythm-playback-buttons button[data-source="answer"] { min-width: 206px; }
   .rhythm-dictation .rhythm-editor-controls { --symbol-height: 80px; }
   .rhythm-dictation .rhythm-editor-group-label { margin-bottom: var(--ds-space-3); font-size: var(--ds-text-sm); font-weight: 600; }
   .rhythm-dictation .rhythm-editor-controls button { box-shadow: 0 2px 0 var(--ds-line); }
   .rhythm-dictation .rhythm-editor-input-groups button { height: var(--symbol-height); }
   .rhythm-editor-symbol-buttons button[data-keycap] { flex-direction: column; gap: var(--ds-space-1); }
   .rhythm-editor-controls button[data-keycap]::before { content: attr(data-keycap); }
+  .practice-layout--training kbd,
   .rhythm-editor-controls button[data-keycap]::before {
     order: 1;
     box-sizing: border-box;

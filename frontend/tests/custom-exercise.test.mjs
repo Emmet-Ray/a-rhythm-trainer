@@ -69,7 +69,8 @@ test("高频操作在各模式保留文字并提供不参与朗读的图标", as
       : await renderApp(path);
     const controls = html.match(/<(?:button|a)\b[^]*?<\/(?:button|a)>/g) ?? [];
     for (const label of labels) {
-      const control = controls.find(item => item.includes("<svg") && withoutSvg(item).replace(/<[^>]*>/g, "").trim() === label);
+      const control = controls.find(item => item.includes("<svg") && withoutSvg(item)
+        .replace(/<kbd aria-hidden="true">[^<]*<\/kbd>/g, "").replace(/<[^>]*>/g, "").trim() === label);
       assert.ok(control, `${path}: ${label}`);
       assert.match(control, /<svg[^>]*aria-hidden="true"[^>]*focusable="false"/);
       assert.equal((control.match(/<svg\b/g) ?? []).length, 1);

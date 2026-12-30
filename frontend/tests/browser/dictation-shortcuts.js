@@ -32,6 +32,28 @@ async page => {
   await button("四分音符").waitFor();
   const scope = page.getByRole("checkbox", { name: "仅播放当前小节", exact: true });
   const bpm = page.getByRole("spinbutton", { name: "速度 BPM" });
+  const expectKey = async (name, key) => {
+    const cap = button(name).locator("kbd");
+    check(await cap.isVisible() && await cap.textContent() === key, name + " 应显示 " + key);
+  };
+  await expectKey("播放题目", "L");
+  await expectKey("播放我的答案", "A");
+  await expectKey("验证当前小节", "V");
+  await expectKey("查看答案", "R");
+  check(await page.locator(".practice-scope-toggle kbd").innerText() === "B", "播放范围应显示 B");
+  await keys("ArrowUp", "Shift+ArrowUp", "ArrowDown");
+  check(await bpm.inputValue() === "65", "普通调速 1，Shift 调速 5");
+  await keys("Shift+ArrowDown", "b");
+  check(await bpm.inputValue() === "60" && await scope.isChecked(), "键盘切换单小节播放");
+  await keys("b");
+  for (const [initial, key, limit] of [["42", "Shift+ArrowDown", "40"], ["239", "Shift+ArrowUp", "240"]]) {
+    await bpm.fill(initial);
+    await bpm.press("Enter");
+    await keys(key, key);
+    check(await bpm.inputValue() === limit, "调速不超过边界 " + limit);
+  }
+  await bpm.fill("60");
+  await bpm.press("Enter");
   const keycap = () => button("四分音符").evaluate(el => getComputedStyle(el, "::before").content);
   check((await keycap()).includes("D"), "桌面按钮显示键帽");
   const notes = await button("四分音符").boundingBox();
@@ -48,6 +70,7 @@ async page => {
       "作答区横向溢出 " + width);
   }
   check(!(await keycap()).includes("D"), "手机隐藏键帽");
+  check(!await button("播放题目").locator("kbd").isVisible(), "手机隐藏行内键帽");
   check(await remove.isEnabled(), "重排不丢失作答");
   await clear.click();
   await button("查看快捷键").click();
@@ -86,6 +109,7 @@ async page => {
   const referenceSelected = async index => check(
     await button("跳到小节 " + index).getAttribute("aria-pressed") === "true", "参考答案应选中小节 " + index);
   await referenceSelected(4);
+  await expectKey("返回作答", "R");
   await keys("b");
   check(await scope.isChecked(), "查看答案时 B 仍切换播放范围");
   await scope.focus();
@@ -96,6 +120,7 @@ async page => {
   await referenceSelected(1);
   await keys("a");
   await button("停止").waitFor();
+  await expectKey("停止", "S");
   await keys("s");
   await button("跳到小节 2").click();
   await referenceSelected(2);
@@ -128,6 +153,8 @@ async page => {
   check(await remove.isDisabled() && await button("跳到小节 1，正确").isVisible(), "完成后只能浏览小节");
   await button("编辑").click();
   await button("增加小节").waitFor();
+  await keys("ArrowUp", "Shift+ArrowDown");
+  check(await bpm.inputValue() === "60", "编辑题目时不接管调速快捷键");
   check(!await page.locator(".rhythm-editor-controls [aria-keyshortcuts]").count(), "编辑模式不应显示听写键位");
   return "听写输入、小节导航、判题和焦点隔离通过";
 }

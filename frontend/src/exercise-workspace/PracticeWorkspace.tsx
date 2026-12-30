@@ -52,7 +52,7 @@ function WorkspaceSession({
     });
   }, [binding, empty, setSnapshot]);
   return (
-    <PracticeSettings layout="sidebar" initialValue={settings} onChange={rememberSettings}>
+    <PracticeSettings layout="sidebar" tempoShortcuts initialValue={settings} onChange={rememberSettings}>
       {({ bpm, metronomeEnabled }, settingsPanel) => (
         <section aria-label={mode === "dictation" ? "节奏听写区" : "击拍训练区"}>
           {recorder.error && <ActionError message={recorder.error} onRetry={recorder.retry} />}

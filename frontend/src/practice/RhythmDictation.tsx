@@ -216,6 +216,7 @@ export function RhythmDictation({
                       onChange={togglePlaybackScope}
                     />
                     <span>{practiceShortcuts.scope.label}</span>
+                    <kbd aria-hidden="true">{practiceShortcuts.scope.key}</kbd>
                   </label>
                 </div>
         }
@@ -330,6 +331,7 @@ export function RhythmDictation({
               onClick={verifySelectedMeasure}
             >
               <Check className="ui-icon ui-icon--action" aria-hidden="true" focusable="false" />验证当前小节
+              <kbd aria-hidden="true">{practiceShortcuts.verify.key}</kbd>
             </button>
           </div>
           <button
@@ -343,6 +345,7 @@ export function RhythmDictation({
           >
             {isReferenceAnswerVisible ? <EyeOff className="ui-icon ui-icon--action" aria-hidden="true" focusable="false" /> : <Eye className="ui-icon ui-icon--action" aria-hidden="true" focusable="false" />}
             {isReferenceAnswerVisible ? "返回作答" : "查看答案"}
+            <kbd aria-hidden="true">{practiceShortcuts.reference.key}</kbd>
           </button>
         </div>
         {expectedMeasures.some((measure) => measure === null) && (

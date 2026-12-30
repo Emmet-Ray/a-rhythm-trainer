@@ -250,6 +250,7 @@ export default function RhythmPlayback({ options, timeSignature, bpm, metronomeE
                 >
                   {playing ? status === "starting" ? <LoaderCircle className="ui-icon ui-icon--action" aria-hidden="true" focusable="false" /> : <Square className="ui-icon ui-icon--stop" aria-hidden="true" focusable="false" /> : <Play className="ui-icon ui-icon--action" aria-hidden="true" focusable="false" />}
                   {playing ? status === "starting" ? "准备中" : option.stopLabel : option.label}
+                  {shortcut && <kbd aria-hidden="true">{shortcut.key}</kbd>}
                 </button>
               );
             })}

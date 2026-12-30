@@ -26,6 +26,22 @@ async page => {
     if(Math.abs(content.x - measure.x) > 1) throw Error('measure background is inset from content');
   };
   await assertAligned('.rhythm-score-viewport');
+  const tappingKey = async (label,key) => {
+    const cap=page.getByRole('button',{name:label,exact:true}).locator('kbd');
+    if(await cap.innerText()!==key || !await cap.isVisible())throw Error(label+' 应显示 '+key);
+  };
+  await tappingKey('击拍练习','H');
+  await tappingKey('试听','L');
+  await page.keyboard.press('l');
+  await tappingKey('停止','S');
+  await page.keyboard.press('Shift+ArrowUp');
+  await tappingKey('试听','L');
+  const speed=page.getByRole('spinbutton',{name:'速度 BPM'});
+  if(await speed.inputValue()!=='65')throw Error('调速应结束本轮试听并应用新速度');
+  await page.keyboard.press('ArrowDown');
+  if(await speed.inputValue()!=='64')throw Error('击拍练习支持微调速度');
+  await speed.fill('60');
+  await speed.press('Enter');
   await page.screenshot({path:'/tmp/layout-tapping.png',fullPage:true});
   for(const width of [1440,800,600,390]){
     await page.setViewportSize({width,height:1000});
