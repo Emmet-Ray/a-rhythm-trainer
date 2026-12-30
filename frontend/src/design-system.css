@@ -409,17 +409,29 @@
 .practice-shortcuts > button { anchor-name: --practice-shortcuts; }
 .practice-layout--training kbd { display: none; }
 .practice-controls .tempo-step[aria-keyshortcuts]:focus-visible::after { left: auto; right: 0; transform: none; }
-.practice-shortcuts-panel { position: fixed; inset: 150px 24px auto auto; margin: 0; width: 260px; max-width: calc(100vw - 32px); padding: 16px; border: 1px solid var(--ds-line); border-radius: 12px; background: var(--ds-surface); color: var(--ds-ink); box-shadow: 0 8px 32px #0002; }
+.practice-shortcuts-panel { position: fixed; inset: 150px 24px auto auto; margin: 0; width: 260px; max-width: calc(100vw - 32px); max-height: min(70dvh, 640px); overflow: auto; padding: 16px; border: 1px solid var(--ds-line); border-radius: 12px; background: var(--ds-surface); color: var(--ds-ink); box-shadow: 0 8px 32px #0002; }
 @supports (top: anchor(bottom)) {
   .practice-shortcuts-panel { position-anchor: --practice-shortcuts; inset: auto; top: anchor(bottom); right: anchor(right); margin-top: 8px; position-try-fallbacks: flip-block, flip-inline; }
 }
 .practice-shortcuts-panel header { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
 .design-system .practice-shortcuts-panel h2 { margin: 0; font-size: 16px; }
 .practice-shortcuts-panel dl { margin: 12px 0 0; }
+.practice-shortcuts-panel dl + dl {
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid color-mix(in srgb, var(--ds-line) 70%, transparent);
+}
 .practice-shortcuts-panel dl > div { display: flex; align-items: center; justify-content: space-between; gap: 24px; min-height: 36px; }
-.practice-shortcuts-panel dd { margin: 0; }
+.practice-shortcuts-panel dd { margin: 0; white-space: nowrap; }
 .practice-shortcuts-panel kbd { display: inline-block; min-width: 28px; padding: 2px 6px; border: 1px solid var(--ds-line); border-radius: 4px; background: var(--ds-subtle); font: inherit; font-size: 13px; text-align: center; }
+.practice-shortcuts-panel[data-mode="dictation"] { width: 368px; max-height: min(79dvh, 740px); }
+.practice-shortcuts-panel[data-mode="dictation"] dl > div { gap: 12px; min-height: 31px; font-size: var(--ds-text-sm); }
+@media (max-height: 760px) {
+  .practice-shortcuts-panel { inset: 0; margin: auto; }
+}
 @container practice-titlebar (max-width: 880px) {
+  /* 题头换行后触发按钮可能在左侧，浮层不能再以它的右边缘对齐。 */
+  .practice-shortcuts-panel { inset: 0; margin: auto; }
   .practice-heading-identity, .practice-heading-actions { grid-column: 1 / -1; }
   .practice-heading-actions { margin-left: 0; width: 100%; column-gap: 8px; }
   .practice-heading-actions > .exercise-history:not(:first-child) { padding-left: 8px; }

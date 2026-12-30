@@ -74,6 +74,8 @@ async page => {
   check(await remove.isEnabled(), "重排不丢失作答");
   await clear.click();
   await button("查看快捷键").click();
+  const help = await page.getByRole("dialog", { name: "快捷键" }).boundingBox();
+  check(help.x >= 0 && help.x + help.width <= 390 && help.y >= 0 && help.y + help.height <= 844, "窄屏快捷键帮助应完整可见");
   await keys("2", "d", "Shift+g", "b", "ArrowUp", "Escape");
   await page.setViewportSize({ width: 1280, height: 900 });
   await selected(1);

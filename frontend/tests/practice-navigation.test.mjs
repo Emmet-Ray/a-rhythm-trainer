@@ -59,8 +59,17 @@ test("快捷键说明只展示当前工作区支持的操作", async () => {
   assert.match(random, /换一题/);
   assert.doesNotMatch(random, /上一题|击拍练习/);
   const dictation = render("dictation", "custom");
-  for (const key of ["L", "A", "S", "V", "R"]) assert.ok(dictation.includes(">" + key + "<"));
-  assert.doesNotMatch(tapping, /查看答案|返回作答/);
+  const groups = html => [...html.matchAll(/<dl aria-label="([^"]+)">/g)].map(match => match[1]);
+  assert.deepEqual(groups(dictation), ["播放", "核对答案", "小节", "音符输入", "删除与清空", "速度"]);
+  assert.deepEqual(groups(random), [...groups(dictation), "切换题目"]);
+  assert.deepEqual(groups(tapping), ["击拍与试听", "速度", "切换题目"]);
+  for (const key of ["L", "A", "S", "V", "R", "Q W D F G", "Shift + 音符键", ".", "T", "Backspace", "Shift+Backspace", "1–9", "← →"]) assert.ok(dictation.includes(">" + key + "<"));
+  assert.match(dictation, /仅播放当前小节.*?<kbd>B<\/kbd>/);
+  for (const mode of [dictation, tapping]) {
+    assert.match(mode, /调速 1 BPM.*?<kbd>↑ ↓<\/kbd>/);
+    assert.match(mode, /调速 5 BPM.*?<kbd>Shift \+ ↑ \/ ↓<\/kbd>/);
+  }
+  assert.doesNotMatch(tapping, /查看答案|返回作答|对应休止符|Backspace|仅播放当前小节/);
   assert.doesNotMatch(dictation, /上一题|下一题|击拍练习/);
   assert.doesNotMatch(render("tapping", "custom"), /上一题|下一题/);
 });
