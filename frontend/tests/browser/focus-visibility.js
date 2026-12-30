@@ -10,6 +10,8 @@ async page => {
   const meter=page.getByRole('combobox',{name:'拍号',exact:true});
   await meter.click();
   await page.keyboard.press('Escape');
+  // Radix 关闭下拉框后异步交还焦点，等恢复完成再检查描边和 Tab 导航。
+  await meter.and(page.locator(':focus')).waitFor();
   check(!await ring(meter),'select pointer return');
   await page.keyboard.press('Tab');
   check(await page.evaluate(()=>document.activeElement.matches(':focus-visible')),'select keyboard navigation');

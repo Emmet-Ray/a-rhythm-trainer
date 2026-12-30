@@ -134,7 +134,7 @@ test("快捷键避开弹窗、输入控件、组合输入、长按与系统修�
   globalThis.HTMLElement = Element;
   try {
     assert.equal(canUsePracticeShortcut({}), true);
-    for (const flag of ["defaultPrevented", "repeat", "isComposing", "ctrlKey", "metaKey", "shiftKey", "altKey"]) assert.equal(canUsePracticeShortcut({ [flag]: true }), false);
+    for (const flag of ["defaultPrevented", "repeat", "isComposing", "ctrlKey", "metaKey", "shiftKey", "altKey"]) assert.equal(canUsePracticeShortcut({ code: "KeyL", [flag]: true }), false);
     const practice = new Element();
     dialogs.push(practice);
     assert.equal(canUsePracticeShortcut({}), false);

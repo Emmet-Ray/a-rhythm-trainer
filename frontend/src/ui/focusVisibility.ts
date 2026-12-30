@@ -1,6 +1,6 @@
 const navigationKeys = new Set(["Tab", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Home", "End", "PageUp", "PageDown", "Enter", " "]);
 
-/** 保留原生焦点与弹层恢复，只修正鼠标操作后 Esc／字母快捷键引起的描边。
+/** 保留原生焦点与弹层恢复，避免鼠标操作后 Esc／快捷键引起的描边。
  * 默认沿用浏览器判断；明确键盘导航恢复原生提示，文本输入始终使用原生样式。
  * 全文档监听覆盖 portal、原生 dialog 和第三方弹层，不由各入口维护平行规则。
  */
@@ -30,7 +30,7 @@ export function initializeFocusVisibility(document: Document) {
     update();
   };
   const keyboard = (event: KeyboardEvent) => {
-    if (event.isComposing || event.ctrlKey || event.metaKey || event.altKey) return;
+    if (event.defaultPrevented || event.isComposing || event.ctrlKey || event.metaKey || event.altKey) return;
     if (navigationKeys.has(event.key)) { pointerMode = false; pointerSelect = null; clear(); }
   };
   // 辅助技术的虚拟点击没有指针次数，保留可见焦点；脚本 click() 不改变模式。

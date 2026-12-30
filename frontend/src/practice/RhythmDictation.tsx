@@ -179,8 +179,10 @@ export function RhythmDictation({
 
   usePracticeKey(event => {
     const index = measureForShortcut(event.code, visibleMeasureIndex, referenceMeasures.length);
-    if (index === undefined) return;
+    // 首尾小节继续占用左右键，避免焦点框跳到弹窗或上一个按钮。
+    if (index === undefined && event.code !== "ArrowLeft" && event.code !== "ArrowRight") return;
     return () => {
+      if (index === undefined) return;
       if (isReferenceAnswerVisible) return setReferenceMeasureIndex(index);
       editorRef.current?.clearMessage();
       selectAnswerMeasure(index);

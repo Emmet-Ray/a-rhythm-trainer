@@ -70,6 +70,24 @@ async page => {
   check(await log.evaluate(el => el.scrollWidth <= el.clientWidth), "窄屏卡片溢出");
   await button(dictation, "开始听写").click();
   await dialog.getByRole("region", { name: "节奏听写区" }).waitFor();
+  const outlined = locator => locator.evaluate(el => getComputedStyle(el).outlineStyle !== "none");
+  await page.keyboard.press("ArrowLeft");
+  check(!await outlined(close), "首小节按左键不应给关闭按钮描边");
+  await dialog.getByRole("heading", { name: "节奏听写", exact: true }).click();
+  check(await dialog.evaluate(el => el === document.activeElement), "点击题头后焦点停在弹窗");
+  for (const key of ["ArrowRight", "ArrowLeft", "ArrowUp", "ArrowDown", "Shift+ArrowUp", "Shift+ArrowDown"]) {
+    await page.keyboard.press(key);
+    check(!await outlined(dialog), key + " 不应给整个练习弹窗描边");
+  }
+  const tempo = dialog.getByRole("spinbutton", { name: "速度 BPM" });
+  const initialTempo = Number(await tempo.inputValue());
+  await page.keyboard.down("ArrowUp");
+  await page.keyboard.down("ArrowUp");
+  await page.keyboard.up("ArrowUp");
+  check(!await outlined(dialog) && Number(await tempo.inputValue()) === initialTempo + 1, "长按方向键只调速一次，不触发焦点框");
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Tab");
+  check(await outlined(dialog.locator(":focus")), "Tab 进入练习控件时应显示焦点");
   check(await dialog.evaluate(el => el.offsetWidth === innerWidth && el.offsetHeight === innerHeight), "手机练习浮层铺满视口");
   check(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth + 1), "窄屏工作区溢出");
   const saved = page.waitForResponse(response =>

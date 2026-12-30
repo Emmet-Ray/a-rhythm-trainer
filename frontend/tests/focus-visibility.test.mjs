@@ -24,6 +24,11 @@ test('native select pointer confirmation preserves pointer focus, keyboard and v
     emit('pointerdown');emit('focusin');
     emit('click',{isTrusted:true,detail:0});
     assert.equal(marked(),true,'native pointer confirmation must not restore outline');
+    emit('keydown',{key:'ArrowDown',defaultPrevented:true});
+    assert.equal(marked(),true,'a shortcut does not start keyboard navigation');
+    emit('keydown',{key:'ArrowDown'});
+    assert.equal(marked(),false,'native arrow navigation must restore outline');
+    emit('pointerdown');
     emit('keydown',{key:'Tab'});
     assert.equal(marked(),false,'keyboard navigation must restore outline');
     emit('click',{isTrusted:true,detail:0});assert.equal(marked(),false);

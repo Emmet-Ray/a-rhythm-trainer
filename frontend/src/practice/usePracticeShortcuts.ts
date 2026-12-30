@@ -9,9 +9,13 @@ export function canReceivePracticeKey(scope?: HTMLDialogElement | null): boolean
   return scope ? dialogs.length === 1 && dialogs[0] === scope : dialogs.length === 0;
 }
 
+function isArrowKey(event: KeyboardEvent) {
+  return event.code.startsWith("Arrow");
+}
+
 /** 播放范围复选框可显式允许练习快捷键，空格仍按原生行为切换。 */
 export function canUsePracticeShortcut(event: KeyboardEvent, scope?: HTMLDialogElement | null, allowShift = false): boolean {
-  if (event.repeat) return false;
+  if (event.repeat && !isArrowKey(event)) return false;
   return !event.defaultPrevented && !event.isComposing && !event.ctrlKey && !event.metaKey && (allowShift || !event.shiftKey) && !event.altKey
     && canReceivePracticeKey(scope)
     && !(event.target instanceof HTMLElement && (event.target.isContentEditable || event.target.closest("input:not([type='checkbox'][data-practice-shortcuts]), textarea, select, [role='textbox'], [role='combobox'], [role='listbox'], [role='menu'], [role='tree'], [role='grid'], [role='slider'], [role='spinbutton']")));
@@ -47,6 +51,8 @@ export function usePracticeKey(resolve: (event: KeyboardEvent) => (() => void) |
     const action = resolve(event);
     if (!action) return;
     event.preventDefault();
+    // 长按方向键仍占用按键，避免滚动和焦点提示，但一次按下只执行一次。
+    if (event.repeat) return;
     // 释放旧按钮焦点，避免后续空格仍激活旧按钮。
     if (event.target instanceof HTMLElement) {
       const control = event.target.closest<HTMLElement>("button, a, input[data-practice-shortcuts]");
@@ -55,8 +61,18 @@ export function usePracticeKey(resolve: (event: KeyboardEvent) => (() => void) |
     action();
   });
   useEffect(() => {
-    const onKey = (event: KeyboardEvent) => handleKey(event);
+    // 在 document 判断键盘导航前接管练习方向键，其余键仍让控件优先处理。
+    const onArrow = (event: KeyboardEvent) => {
+      if (isArrowKey(event)) handleKey(event);
+    };
+    const onKey = (event: KeyboardEvent) => {
+      if (!isArrowKey(event)) handleKey(event);
+    };
+    window.addEventListener("keydown", onArrow, true);
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("keydown", onArrow, true);
+      window.removeEventListener("keydown", onKey);
+    };
   }, []);
 }
