@@ -78,6 +78,12 @@ async page => {
   await button(dialog, "查看答案").click();
   await button(dialog, "返回作答").waitFor();
   check((await saved).ok(), "听写练习已保存");
+  await page.keyboard.press("r");
+  await button(dialog, "查看答案").waitFor();
+  await page.keyboard.press("Shift+f");
+  check(await button(dialog, "删除末尾").isEnabled(), "练习浮层允许休止符快捷输入");
+  await page.keyboard.press("Backspace");
+  check(await button(dialog, "删除末尾").isDisabled(), "练习浮层允许退格删除");
   // 模拟工具整理过谱面的情况。历史中模型只提交了一小节，工具最终返回两小节。
   await page.route("**/api/assistant/conversations/*", async route => {
     const response = await route.fetch();

@@ -10,6 +10,7 @@ import {
 } from "../rhythm/RhythmModel";
 import { RhythmDraftScore, type MeasureFeedback } from "../rhythm/notation/RhythmDraftScore";
 import { RhythmSymbol } from "../rhythm/notation/RhythmSymbol";
+import { dictationKeys, durationKeys, useDictationInputShortcuts } from "./useDictationShortcuts";
 import { appendRhythmInput, rhythmInputPatterns } from "./RhythmEditorInput";
 
 // 输入按钮与题目支持检查共用这一列表，避免出现题目可验证却无法填写的情况。
@@ -64,6 +65,7 @@ type RhythmEditorProps = {
   preview?: ReactNode;
   /** 完成后的答案可浏览小节，但编辑工具不再修改该次作答。 */
   readOnly?: boolean;
+  dictationShortcuts?: boolean;
   scoreOverlay?: ReactNode;
   showNavigation?: boolean;
   scoreLayout?: "draft" | "practice";
@@ -92,6 +94,7 @@ export function RhythmEditor({
   emptyContent,
   preview,
   readOnly = false,
+  dictationShortcuts = false,
   scoreOverlay,
   showNavigation,
   scoreLayout,
@@ -121,6 +124,22 @@ export function RhythmEditor({
   const usedTicks = expandRhythmElements(
     measures[selectedMeasureIndex] ?? [],
   ).durationTicks;
+
+  function selectMeasure(index: number) {
+    onSelectMeasure(index);
+    setAddEventMessage("");
+  }
+
+  const controls = useDictationInputShortcuts(dictationShortcuts && !preview && !readOnly && hasSelectedMeasure);
+
+  function shortcutProps(title: string, key: string) {
+    if (!dictationShortcuts) return { title };
+    return {
+      title: `${title}（${key}）`,
+      "aria-keyshortcuts": key,
+      "data-keycap": key.replace("Shift+", "⇧ "),
+    };
+  }
 
   function addElements(input: readonly RhythmElement[]) {
     if (!hasSelectedMeasure) return;
@@ -199,16 +218,13 @@ export function RhythmEditor({
           measures={measures}
           timeSignature={timeSignature}
           selectedMeasureIndex={selectedMeasureIndex}
-          onSelectMeasure={(index) => {
-            onSelectMeasure(index);
-            setAddEventMessage("");
-          }}
+          onSelectMeasure={selectMeasure}
         />
       )}
       </div>
       {preview && <div className="rhythm-editor-preview">{preview}</div>}
       </div>
-      <fieldset disabled={readOnly} className="rhythm-editor-controls" inert={!!preview} style={preview ? { visibility: "hidden" } : undefined}>
+      <fieldset ref={controls} disabled={readOnly} className="rhythm-editor-controls" inert={!!preview} style={preview ? { visibility: "hidden" } : undefined}>
         <p className="rhythm-editor-input-message" role="status">
           {addEventMessage.replace(/。+$/, "")}
         </p>
@@ -228,7 +244,7 @@ export function RhythmEditor({
                   key={`${option.kind}-${option.noteValue}`}
                   type="button"
                   aria-label={option.label}
-                  title={option.label}
+                  {...shortcutProps(option.label, durationKeys[option.noteValue])}
                   disabled={!hasSelectedMeasure}
                   onClick={() =>
                     addElement({
@@ -248,7 +264,7 @@ export function RhythmEditor({
               type="button"
               className="rhythm-editor-triplet"
               aria-label="小三连"
-              title="小三连"
+              {...shortcutProps("小三连", dictationKeys.triplet)}
               disabled={!hasSelectedMeasure}
               onClick={() =>
                 addElement({
@@ -265,7 +281,7 @@ export function RhythmEditor({
             </button>
             <button type="button" className="rhythm-editor-dot" aria-label="附点"
               disabled={!canToggleLastDot} aria-pressed={lastHasDot}
-              title="切换当前小节末尾二分、四分或八分音符的附点" onClick={toggleLastDot}>
+              {...shortcutProps("切换当前小节末尾二分、四分或八分音符的附点", dictationKeys.dot)} onClick={toggleLastDot}>
               <RhythmSymbol kind="dot" />
             </button>
           </div>
@@ -284,7 +300,7 @@ export function RhythmEditor({
                   key={`${option.kind}-${option.noteValue}`}
                   type="button"
                   aria-label={option.label}
-                  title={option.label}
+                  {...shortcutProps(option.label, `Shift+${durationKeys[option.noteValue]}`)}
                   disabled={!hasSelectedMeasure}
                   onClick={() =>
                     addElement({
@@ -300,10 +316,10 @@ export function RhythmEditor({
                 </button>
               ))}
             {measures.length > 1 && (
-              <button type="button" className="rhythm-editor-dot" aria-label="跨小节延音"
+              <button type="button" className="rhythm-editor-dot rhythm-editor-tie" aria-label="跨小节延音"
                 disabled={!tied && !canTie} aria-pressed={tied}
                 title="将本小节首音与上一小节末音连成一个长音" onClick={toggleTie}>
-                延音
+                {dictationShortcuts ? "跨小节延音" : "延音"}
               </button>
             )}
           </div>
@@ -327,9 +343,10 @@ export function RhythmEditor({
           aria-label="编辑当前小节"
           className="rhythm-editor-edit-actions"
         >
+          {dictationShortcuts && <p className="rhythm-editor-group-label">小节编辑</p>}
           <button
             type="button"
-            aria-label="删除末尾" title="删除末尾"
+            aria-label="删除末尾" {...shortcutProps("删除末尾", dictationKeys.remove)}
             disabled={
               !hasSelectedMeasure || measures[selectedMeasureIndex].length === 0
             }
@@ -339,7 +356,7 @@ export function RhythmEditor({
           </button>
           <button
             type="button"
-            aria-label="清空当前小节" title="清空当前小节"
+            aria-label="清空当前小节" {...shortcutProps("清空当前小节", dictationKeys.clear)}
             disabled={
               !hasSelectedMeasure || measures[selectedMeasureIndex].length === 0
             }

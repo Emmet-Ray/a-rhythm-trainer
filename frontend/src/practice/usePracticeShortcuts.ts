@@ -9,11 +9,12 @@ export function canReceivePracticeKey(scope?: HTMLDialogElement | null): boolean
   return scope ? dialogs.length === 1 && dialogs[0] === scope : dialogs.length === 0;
 }
 
-/** 字母快捷键允许从普通按钮触发，但不截获输入、选择控件的字母搜索或其他弹层交互。 */
-export function canUsePracticeShortcut(event: KeyboardEvent, scope?: HTMLDialogElement | null): boolean {
-  return !event.defaultPrevented && !event.repeat && !event.isComposing && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey
+/** 播放范围复选框可显式允许练习快捷键，空格仍按原生行为切换。 */
+export function canUsePracticeShortcut(event: KeyboardEvent, scope?: HTMLDialogElement | null, allowShift = false): boolean {
+  if (event.repeat) return false;
+  return !event.defaultPrevented && !event.isComposing && !event.ctrlKey && !event.metaKey && (allowShift || !event.shiftKey) && !event.altKey
     && canReceivePracticeKey(scope)
-    && !(event.target instanceof HTMLElement && (event.target.isContentEditable || event.target.closest("input, textarea, select, [role='textbox'], [role='combobox'], [role='listbox'], [role='menu'], [role='tree'], [role='grid'], [role='slider'], [role='spinbutton']")));
+    && !(event.target instanceof HTMLElement && (event.target.isContentEditable || event.target.closest("input:not([type='checkbox'][data-practice-shortcuts]), textarea, select, [role='textbox'], [role='combobox'], [role='listbox'], [role='menu'], [role='tree'], [role='grid'], [role='slider'], [role='spinbutton']")));
 }
 
 /** Event handling, button hints and help all use this definition. */
@@ -23,6 +24,7 @@ export const practiceShortcuts = {
   answer: { key: "A", label: "播放我的答案" },
   verify: { key: "V", label: "验证当前小节" },
   reference: { key: "R", label: "查看答案／返回作答" },
+  scope: { key: "B", label: "仅播放当前小节" },
   stop: { key: "S", label: "停止" },
   previous: { key: "P", label: "上一题" },
   next: { key: "N", label: "下一题" },
@@ -31,20 +33,26 @@ export function practiceShortcutAction(code: string) {
   return (Object.keys(practiceShortcuts) as (keyof typeof practiceShortcuts)[]).find(action => `Key${practiceShortcuts[action].key}` === code);
 }
 export function usePracticeShortcuts(actions: Partial<Record<keyof typeof practiceShortcuts, () => void>>) {
+  usePracticeKey(event => {
+    const name = practiceShortcutAction(event.code);
+    return name ? actions[name] : undefined;
+  });
+}
+
+/** 仅匹配到可执行操作时接管按键。Shift 组合由显式启用的调用方匹配。 */
+export function usePracticeKey(resolve: (event: KeyboardEvent) => (() => void) | undefined, allowShift = false) {
   const scope = useContext(PracticeKeyboardScope);
   const handleKey = useEffectEvent((event: KeyboardEvent) => {
-      if (!canUsePracticeShortcut(event, scope?.current)) return;
-      const name = practiceShortcutAction(event.code);
-      const action = name ? actions[name] : undefined;
-      if (!action) return;
-      event.preventDefault();
-      // 快捷键已接管操作，释放旧按钮焦点，避免后续空格仍激活旧按钮。
-      // 只在实际执行快捷键时处理；Tab、Enter、空格及未绑定按键不受影响。
-      if (event.target instanceof HTMLElement) {
-        const control = event.target.closest<HTMLElement>("button, a");
-        if (control === document.activeElement) control?.blur();
-      }
-      action();
+    if (!canUsePracticeShortcut(event, scope?.current, allowShift)) return;
+    const action = resolve(event);
+    if (!action) return;
+    event.preventDefault();
+    // 释放旧按钮焦点，避免后续空格仍激活旧按钮。
+    if (event.target instanceof HTMLElement) {
+      const control = event.target.closest<HTMLElement>("button, a, input[data-practice-shortcuts]");
+      if (control === document.activeElement) control?.blur();
+    }
+    action();
   });
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => handleKey(event);

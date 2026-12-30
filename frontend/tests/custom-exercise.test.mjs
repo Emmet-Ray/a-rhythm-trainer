@@ -363,7 +363,7 @@ test("工作区恢复听写答案、验证及设置但不恢复结果遮罩，�
   const html = render();
   assert.match(html, /value="97"/);
   assert.match(html, /aria-label="节拍器" aria-pressed="false"/);
-  assert.match(html, /type="checkbox" checked=""/);
+  assert.match(html, /type="checkbox"[^>]* checked=""/);
   assert.match(html, /小节 1 验证结果/);
   assert.doesNotMatch(html, /关闭练习结果|预备拍：|停止题目|停止答案/);
   assert.doesNotMatch(render(scope, 2), /小节 1 验证结果/);
@@ -539,10 +539,12 @@ test("预设与随机击拍都有题目，顶部控制区将播放和设置放�
     assert.doesNotMatch(html, /practice-layout--stacked/);
     const body = html.indexOf('class="practice-body"');
     assert.ok(html.indexOf('aria-label="播放范围"') < body);
-    assert.match(html, /class="practice-scope-toggle"><input type="checkbox"/);
+    const toggle = html.match(/class="practice-scope-toggle"[^>]*><input[^>]*>/)?.[0];
+    assert.ok(toggle);
+    assert.match(toggle, /type="checkbox"[^>]*aria-keyshortcuts="B"/);
     assert.match(html, /仅播放当前小节/);
-    assert.doesNotMatch(html, /dictation-scope-options|class="practice-scope-toggle"><input[^>]*checked/);
-    assert.doesNotMatch(html, /class="practice-scope-toggle"><input[^>]*disabled/);
+    assert.doesNotMatch(html, /dictation-scope-options/);
+    assert.doesNotMatch(toggle, /checked|disabled/);
     assert.ok(html.indexOf('data-source="question"') < body);
     assert.ok(html.indexOf('aria-label="练习设置"') < body);
     assert.equal((html.match(/aria-label="速度 BPM"/g) ?? []).length, 1);

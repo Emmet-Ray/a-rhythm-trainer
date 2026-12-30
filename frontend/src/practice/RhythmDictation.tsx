@@ -21,7 +21,8 @@ import RhythmPlayback from "./RhythmPlayback";
 import PracticeFrame from "./PracticeFrame";
 import PracticeCue from "./PracticeCue";
 import PracticeResult from "./PracticeResult";
-import { practiceShortcuts, usePracticeShortcuts } from "./usePracticeShortcuts";
+import { measureForShortcut } from "./useDictationShortcuts";
+import { practiceShortcuts, usePracticeKey, usePracticeShortcuts } from "./usePracticeShortcuts";
 import type { DictationEvent } from "./PracticeEvents";
 
 {
@@ -110,6 +111,10 @@ export function RhythmDictation({
   const editorRef = useRef<RhythmEditorHandle>(null);
   const [isReferenceAnswerVisible, setIsReferenceAnswerVisible] =
     useState(false);
+  // 首次查看从正在作答的小节开始，此后两张谱面独立记住位置。
+  const [referenceMeasureIndex, setReferenceMeasureIndex] = useState<number>();
+  const visibleMeasureIndex = isReferenceAnswerVisible ? referenceMeasureIndex ?? selectedMeasureIndex : selectedMeasureIndex;
+  const playScope = playbackScope === "all" ? "all" : visibleMeasureIndex;
   const referenceAnswerId = useId();
   const referenceMeasures = useMemo(
     () => exercise?.measures.map(({ elements }) => elements) ?? [],
@@ -153,14 +158,43 @@ export function RhythmDictation({
 
   function toggleReferenceAnswer() {
     if (!exercise) return;
-    if (!isReferenceAnswerVisible && !isComplete) {
-      onRecord?.({ type: "view-answer" });
+    if (!isReferenceAnswerVisible) {
+      setReferenceMeasureIndex(index => index ?? selectedMeasureIndex);
+      if (!isComplete) onRecord?.({ type: "view-answer" });
     }
     setResultVisible(false);
     setIsReferenceAnswerVisible((previous) => !previous);
   }
 
-  usePracticeShortcuts({ verify: verifySelectedMeasure, reference: toggleReferenceAnswer });
+  function selectAnswerMeasure(index: number) {
+    updateState(previous => ({ ...previous, selectedMeasureIndex: index }));
+  }
+
+  function togglePlaybackScope() {
+    updateState(previous => ({
+      ...previous,
+      playbackScope: previous.playbackScope === "all" ? "measure" : "all",
+    }));
+  }
+
+  usePracticeKey(event => {
+    const index = measureForShortcut(event.code, visibleMeasureIndex, referenceMeasures.length);
+    if (index === undefined) return;
+    return () => {
+      if (isReferenceAnswerVisible) return setReferenceMeasureIndex(index);
+      editorRef.current?.clearMessage();
+      selectAnswerMeasure(index);
+    };
+  });
+  usePracticeShortcuts({
+    verify: isReferenceAnswerVisible || isComplete ? undefined : verifySelectedMeasure,
+    reference: toggleReferenceAnswer,
+    scope: exercise ? togglePlaybackScope : undefined,
+  });
+
+  function measuresForPlayback(measures: RhythmElement[][]) {
+    return playScope === "all" ? measures : measures.slice(playScope, playScope + 1);
+  }
 
   return (
     <div className="rhythm-dictation design-system">
@@ -172,29 +206,23 @@ export function RhythmDictation({
                   role="group"
                   aria-label="播放范围"
                 >
-                  <label className="practice-scope-toggle">
+                  <label className="practice-scope-toggle" title={`${practiceShortcuts.scope.label}（${practiceShortcuts.scope.key}）`}>
                     <input
                       type="checkbox"
+                      data-practice-shortcuts=""
+                      aria-keyshortcuts={practiceShortcuts.scope.key}
                       checked={playbackScope === "measure"}
                       disabled={!exercise}
-                      onChange={(event) => {
-                        const playbackScope = event.target.checked
-                          ? "measure"
-                          : "all";
-                        updateState((previous) => ({
-                          ...previous,
-                          playbackScope,
-                        }));
-                      }}
+                      onChange={togglePlaybackScope}
                     />
-                    <span>仅播放当前小节</span>
+                    <span>{practiceShortcuts.scope.label}</span>
                   </label>
                 </div>
         }
         toolbar={
           <>
           <div className="dictation-playbar">
-            {/* 调速或切换播放范围时取消排程。作答选区只影响下一次播放。 */}
+            {/* 调速或切换播放范围时取消排程。切换可见小节只影响下一次播放。 */}
             <RhythmPlayback
               key={`${bpm}-${playbackScope}`}
               bpm={bpm}
@@ -202,7 +230,7 @@ export function RhythmDictation({
               onCountInChange={setCountdown}
               onStart={() => setResultVisible(false)}
               onPlaybackStarted={source => {
-                if (source === "question" && !isComplete) onRecord?.({ type: "play", scope: playbackScope === "all" ? "all" : selectedMeasureIndex, bpm, metronomeEnabled });
+                if (source === "question" && !isComplete) onRecord?.({ type: "play", scope: playScope, bpm, metronomeEnabled });
               }}
               onBusyChange={onBusyChange}
               timeSignature={exercise?.timeSignature ?? null}
@@ -212,27 +240,14 @@ export function RhythmDictation({
                   shortcut: "listen",
                   label: "播放题目",
                   stopLabel: "停止",
-                  measures: !exercise
-                    ? null
-                    : playbackScope === "all"
-                      ? referenceMeasures
-                      : referenceMeasures.slice(
-                          selectedMeasureIndex,
-                          selectedMeasureIndex + 1,
-                        ),
+                  measures: exercise ? measuresForPlayback(referenceMeasures) : null,
                 },
                 {
                   id: "answer",
                   shortcut: "answer",
                   label: "播放我的答案",
                   stopLabel: "停止",
-                  measures:
-                    playbackScope === "all"
-                      ? answerMeasures
-                      : answerMeasures.slice(
-                          selectedMeasureIndex,
-                          selectedMeasureIndex + 1,
-                        ),
+                  measures: measuresForPlayback(answerMeasures),
                 },
               ]}
 
@@ -243,6 +258,7 @@ export function RhythmDictation({
         }
       >
         <RhythmEditor
+          dictationShortcuts
           readOnly={isComplete}
           preview={
             isReferenceAnswerVisible && exercise ? (
@@ -254,6 +270,8 @@ export function RhythmDictation({
                 <RhythmDraftScore
                   navigationLabel="小节"
                   measures={referenceMeasures}
+                  selectedMeasureIndex={visibleMeasureIndex}
+                  onSelectMeasure={setReferenceMeasureIndex}
                   timeSignature={exercise.timeSignature}
                   overlay={
                     countdown !== null ? (
@@ -279,9 +297,7 @@ export function RhythmDictation({
           measures={answerMeasures}
           timeSignature={exercise?.timeSignature ?? { beats: 4, beatType: 4 }}
           selectedMeasureIndex={selectedMeasureIndex}
-          onSelectMeasure={(selectedMeasureIndex) =>
-            updateState((previous) => ({ ...previous, selectedMeasureIndex }))
-          }
+          onSelectMeasure={selectAnswerMeasure}
           onChange={(measureIndex, elements) => {
             if (isComplete || JSON.stringify(answerMeasures[measureIndex]) === JSON.stringify(elements)) return;
             onRecord?.({ type: "edit", measureIndex, answerMeasures: answerMeasures.map((measure, index) => index === measureIndex ? elements : measure) });

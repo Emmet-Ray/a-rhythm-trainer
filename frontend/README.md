@@ -100,6 +100,7 @@ npm run preview
 | 击拍小节选择、局部练习与记录 | `tapping-range.js` |
 | 击拍尾音重叠、停止与离页清理 | `tap-feedback.js` |
 | 操作／设置布局、听写小节导航与参考答案 | `practice-layout.js` |
+| 听写小节切换、键盘输入、判题与只读保护 | `dictation-shortcuts.js` |
 | 编辑保存与生成题目 | `editor-feedback.js`、`edit-generated-exercise.js`、`random-settings.js`、`time-signatures.js` |
 | 双球外观切换、刷新恢复与经典回退 | `orbit-balls.js` |
 | 曲目署名与组合筛选、游戏内容加载、关卡固定主题与背景时间线 | `game-content.js`、`rhythm-posters.js` |

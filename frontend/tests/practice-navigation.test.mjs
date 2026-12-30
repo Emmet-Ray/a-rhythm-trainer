@@ -13,13 +13,26 @@ const { recordKey } = await server.ssrLoadModule("/src/practice-records/practice
 const { ExerciseHistory } = await server.ssrLoadModule("/src/practice-records/ExerciseHistory.tsx");
 const { PresetQuestionNavigation } = await server.ssrLoadModule("/src/exercise-workspace/PresetQuestionNavigation.tsx");
 const { canUsePracticeShortcut, practiceShortcutAction } = await server.ssrLoadModule("/src/practice/usePracticeShortcuts.ts");
+const { measureForShortcut } = await server.ssrLoadModule("/src/practice/useDictationShortcuts.ts");
 const exercise = { timeSignature: { beats: 4, beatType: 4 }, measures: [{ elements: [{ kind: "note", noteValue: "whole" }] }] };
 
-test("快捷键映射 H/L/S/P/N，旧映射不再生效", () => {
-  for (const [code, action] of Object.entries({ KeyH: "practice", KeyL: "listen", KeyS: "stop", KeyP: "previous", KeyN: "next", KeyA: "answer", KeyV: "verify", KeyR: "reference" })) {
+test("练习操作使用独立字母键，方向键由小节和速度控件处理", () => {
+  for (const [code, action] of Object.entries({ KeyH: "practice", KeyL: "listen", KeyS: "stop", KeyP: "previous", KeyN: "next", KeyA: "answer", KeyV: "verify", KeyR: "reference", KeyB: "scope" })) {
     assert.equal(practiceShortcutAction(code), action);
   }
   for (const code of ["Escape", "ArrowLeft", "ArrowRight", "Space"]) assert.equal(practiceShortcutAction(code), undefined);
+});
+
+test("听写小节快捷键支持长题目，不越界或循环", () => {
+  for (let digit = 1; digit <= 9; digit++) {
+    assert.equal(measureForShortcut("Digit" + digit, 0, 10), digit - 1);
+    assert.equal(measureForShortcut("Numpad" + digit, 0, 10), digit - 1);
+  }
+  assert.equal(measureForShortcut("ArrowRight", 8, 10), 9);
+  assert.equal(measureForShortcut("ArrowLeft", 9, 10), 8);
+  for (const code of ["Digit0", "Digit5", "ArrowLeft", "KeyD"]) assert.equal(measureForShortcut(code, 0, 4), undefined);
+  assert.equal(measureForShortcut("ArrowRight", 3, 4), undefined);
+  assert.equal(measureForShortcut("Digit1", 0, 0), undefined);
 });
 
 test("听写播放与验证按钮显示共享键位，通用编辑播放器默认不启用快捷键", async () => {
@@ -137,7 +150,7 @@ test("快捷键避开弹窗、输入控件、组合输入、长按与系统修�
     assert.equal(canUsePracticeShortcut({ target }), false);
     target.isContentEditable = false;
     for (const selector of ["input", "textarea", "select", "[role='combobox']", "[role='listbox']", "[role='menu']"]) {
-      target.closest = selectors => selectors.split(", ").includes(selector) ? target : null;
+      target.closest = selectors => selectors.split(", ").some(rule => rule.split(":not(")[0] === selector) ? target : null;
       assert.equal(canUsePracticeShortcut({ target }), false, selector);
     }
     for (const selector of ["button", "a"]) {
